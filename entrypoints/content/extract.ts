@@ -9,6 +9,10 @@ export function isWechatPage(): boolean {
   return location.hostname === "mp.weixin.qq.com";
 }
 
+export function isBilibiliPage(url: Pick<Location, "hostname"> = location): boolean {
+  return url.hostname === "www.bilibili.com";
+}
+
 const STATUS_PATH = /\/status(?:es)?\/(\d+)/;
 const SELECTORS = {
   articleView: '[data-testid="twitterArticleReadView"]',
@@ -28,6 +32,12 @@ export function pageDetails(root?: HTMLElement): { title: string; author: string
       author: document.querySelector("#js_name")?.textContent?.trim() || "微信公众号",
     };
   }
+  if (isBilibiliPage()) {
+    return {
+      title: root?.querySelector("h1")?.textContent?.trim() || "B 站文章",
+      author: document.querySelector(".opus-module-author__name")?.textContent?.trim() || "B 站",
+    };
+  }
   const tabTitle = document.title.replace(/^[（(]\d+[）)]\s*/, "").trim();
   const match = tabTitle.match(/^(.*?) on X:\s*["“]([\s\S]*?)["”]\s*\/\s*X\s*$/);
   const handle = location.pathname.match(/^\/([^/]+)\/status(?:es)?\//)?.[1];
@@ -42,9 +52,10 @@ function statusId(): string | null {
   return location.pathname.match(STATUS_PATH)?.[1] ?? null;
 }
 
-export function isSupportedPage(): boolean {
-  if (isWechatPage()) return /^\/s(?:\/[^/]+|\/?$)/.test(location.pathname);
-  return statusId() !== null || /^\/i\/articles\/[^/]+/.test(location.pathname);
+export function isSupportedPage(url: Pick<Location, "hostname" | "pathname"> = location): boolean {
+  if (url.hostname === "mp.weixin.qq.com") return /^\/s(?:\/[^/]+|\/?$)/.test(url.pathname);
+  if (isBilibiliPage(url)) return /^\/opus\/\d+\/?$/.test(url.pathname);
+  return STATUS_PATH.test(url.pathname) || /^\/i\/articles\/[^/]+/.test(url.pathname);
 }
 
 function findSource(): HTMLElement | null {
@@ -80,6 +91,30 @@ function appendImage(parent: HTMLElement, source: HTMLImageElement): void {
 
 function copyContent(source: Node, parent: HTMLElement): void {
   appendReadingContent(source, parent, { preferLazyImages: isWechatPage() });
+}
+
+export function extractBilibiliContent(): HTMLDivElement | null {
+  const source = document.querySelector<HTMLElement>(".bili-opus-view");
+  const body = source?.querySelector<HTMLElement>(".opus-module-content");
+  const title = source?.querySelector(".opus-module-title__text")?.textContent?.trim();
+  if (!title || !body || (!body.textContent?.trim() && !body.querySelector("img"))) return null;
+  const root = document.createElement("div");
+  root.dataset.contentKind = "bilibili";
+  const heading = document.createElement("h1");
+  heading.textContent = title;
+  root.append(heading);
+  const meta = document.createElement("p");
+  meta.className = "x-pdf-meta";
+  meta.textContent = [".opus-module-author__name", ".opus-module-author__pub__text"]
+    .map((selector) => source?.querySelector(selector)?.textContent?.trim())
+    .filter(Boolean)
+    .join(" · ");
+  root.append(meta);
+  const prose = document.createElement("div");
+  prose.className = "x-pdf-body";
+  appendReadingContent(body, prose, { preferLazyImages: true });
+  root.append(prose);
+  return root;
 }
 
 function extractWechatContent(): HTMLDivElement | null {
@@ -189,6 +224,10 @@ function createArticleFromProse(source: HTMLElement, prose: HTMLElement, root: H
 
 export function extractContent(): HTMLDivElement | null {
   if (!isSupportedPage()) return null;
+  if (isBilibiliPage()) {
+    const root = extractBilibiliContent();
+    return root ? finalizeContent(root) : null;
+  }
   if (isWechatPage()) {
     const root = extractWechatContent();
     return root ? finalizeContent(root) : null;

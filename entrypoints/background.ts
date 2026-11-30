@@ -1,11 +1,14 @@
+import { imageMessageType } from "../utils/image-source";
+
 export default defineBackground(() => {
   browser.runtime.onMessage.addListener(async (message, sender) => {
-    if (message?.type !== "x-pdf:wechat-image") return;
-    if (!sender.tab?.url || new URL(sender.tab.url).hostname !== "mp.weixin.qq.com") return;
+    if (!["x-pdf:wechat-image", "x-pdf:bilibili-image"].includes(message?.type)) return;
+    if (!sender.tab?.url) return;
     try {
+      if (typeof message.url !== "string") throw new Error("无效的图片地址");
       const url = new URL(message.url);
-      if (url.protocol !== "https:" || !["mmbiz.qpic.cn", "mmbiz.qlogo.cn"].includes(url.hostname))
-        throw new Error("不支持的微信图片地址");
+      if (imageMessageType(new URL(sender.tab.url).hostname, url.href) !== message.type)
+        throw new Error("不支持的图片地址或来源页面");
       const response = await fetch(url.href, {
         signal: AbortSignal.timeout(20000),
         credentials: "omit",

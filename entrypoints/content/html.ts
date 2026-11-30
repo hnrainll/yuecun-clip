@@ -1,4 +1,5 @@
 import { readingCss } from "./typography";
+import { imageMessageType } from "../../utils/image-source";
 
 const HTML_CSS = `
   :root { color-scheme: light dark; }
@@ -87,13 +88,11 @@ function blobToDataUrl(blob: Blob): Promise<string> {
 
 async function embedImage(url: string): Promise<string> {
   if (url.startsWith("data:")) return url;
-  if (
-    location.hostname === "mp.weixin.qq.com" &&
-    ["mmbiz.qpic.cn", "mmbiz.qlogo.cn"].includes(new URL(url).hostname)
-  ) {
-    // The extension worker can fetch WeChat CDN images without page CORS restrictions.
-    const result = await browser.runtime.sendMessage({ type: "x-pdf:wechat-image", url });
-    if (!result?.dataUrl) throw new Error(result?.error || "微信图片下载失败");
+  const messageType = imageMessageType(location.hostname, url);
+  if (messageType) {
+    // The extension worker can fetch CDN images without page CORS restrictions.
+    const result = await browser.runtime.sendMessage({ type: messageType, url });
+    if (!result?.dataUrl) throw new Error(result?.error || "图片下载失败");
     return result.dataUrl;
   }
   const controller = new AbortController();

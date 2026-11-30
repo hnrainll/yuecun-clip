@@ -25,7 +25,7 @@ async function save(mode: "paper" | "long" | "html"): Promise<void> {
           ? "HTML 导出失败，请查看页面按钮提示"
           : "当前页面没有可导出的正文";
   } catch {
-    if (status) status.textContent = "请先打开 X 推文正页、X 文章或微信公众号文章";
+    if (status) status.textContent = "请先打开 X 推文正页、X 文章、微信公众号或 B 站文章";
   }
 }
 

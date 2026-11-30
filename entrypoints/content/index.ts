@@ -6,7 +6,7 @@ import {
   PRINT_CSS,
 } from "./print";
 import { createStandaloneHtml, downloadHtml } from "./html";
-import { isWechatPage } from "./extract";
+import { isBilibiliPage, isWechatPage } from "./extract";
 
 export default defineContentScript({
   matches: [
@@ -15,6 +15,7 @@ export default defineContentScript({
     "*://x.com/*",
     "*://*.x.com/*",
     "https://mp.weixin.qq.com/*",
+    "https://www.bilibili.com/*",
   ],
   main() {
     const STYLE_ID = "x-pdf-print-style";
@@ -25,7 +26,7 @@ export default defineContentScript({
       #${HTML_BUTTON_ID} {
         position: fixed;
         right: 23px;
-        bottom: ${isWechatPage() ? "32px" : "150px"};
+        bottom: ${isWechatPage() || isBilibiliPage() ? "32px" : "150px"};
         z-index: 99999;
         display: grid;
         place-items: center;
@@ -64,7 +65,7 @@ export default defineContentScript({
       notice = document.createElement("div");
       notice.setAttribute("role", "alert");
       notice.textContent = message;
-      notice.style.cssText = `position:fixed;right:24px;bottom:${isWechatPage() ? 92 : 210}px;max-width:320px;padding:14px 18px;background:#fff;color:#b42318;border:1px solid #fda29b;border-radius:12px;box-shadow:0 2px 10px #0002;z-index:100000;font:14px/1.6 sans-serif`;
+      notice.style.cssText = `position:fixed;right:24px;bottom:${isWechatPage() || isBilibiliPage() ? 92 : 210}px;max-width:320px;padding:14px 18px;background:#fff;color:#b42318;border:1px solid #fda29b;border-radius:12px;box-shadow:0 2px 10px #0002;z-index:100000;font:14px/1.6 sans-serif`;
       document.body.append(notice);
       const current = notice;
       window.setTimeout(() => current.remove(), 12000);

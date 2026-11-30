@@ -1,6 +1,11 @@
 import { appendReadingContent, type ContentOptions } from "../entrypoints/content/normalize";
 import { readingCss } from "../entrypoints/content/typography";
-import { extractContent } from "../entrypoints/content/extract";
+import {
+  extractBilibiliContent,
+  extractContent,
+  isSupportedPage,
+} from "../entrypoints/content/extract";
+import { imageMessageType } from "../utils/image-source";
 
 const passed: string[] = [];
 function check(condition: unknown, name: string): void {
@@ -133,6 +138,58 @@ try {
   );
   main.remove();
   history.replaceState(null, "", previousUrl);
+
+  check(
+    isSupportedPage(
+      new URL("https://www.bilibili.com/opus/1275777317582405632?spm_id_from=test"),
+    ) &&
+      !isSupportedPage(new URL("https://www.bilibili.com/opus/")) &&
+      !isSupportedPage(new URL("https://www.bilibili.com/opus/123/comments")) &&
+      !isSupportedPage(new URL("https://www.bilibili.com/video/BV123")),
+    "B 站仅在 opus 文章详情页启用导出",
+  );
+  const opus = document.createElement("div");
+  opus.className = "bili-opus-view";
+  opus.innerHTML = `<div class="opus-module-top"><img src="${data}#cover"></div>
+    <div class="opus-module-title__text">B 站文章标题</div>
+    <div class="opus-module-author__name">文章作者</div>
+    <div class="opus-module-author__pub__text">编辑于 2026年11月29日 12:42</div>
+    <div class="opus-module-content opus-paragraph-children">
+      <p>第一段<strong>强调</strong></p><h2>小节</h2><p>最后一段</p>
+      <div class="opus-para-pic"><div class="opus-pic-view"><img src="${data}#placeholder" data-src="${data}"></div></div>
+    </div><div class="opus-module-bottom">分享投币控件</div>
+    <div class="comments">评论不能导出</div>`;
+  document.body.append(opus);
+  const bili = extractBilibiliContent();
+  check(
+    bili?.querySelector("h1")?.textContent === "B 站文章标题" &&
+      bili.querySelector(".x-pdf-meta")?.textContent === "文章作者 · 编辑于 2026年11月29日 12:42" &&
+      bili.querySelector(".x-pdf-body strong")?.textContent === "强调" &&
+      bili.querySelector("h2")?.textContent === "小节" &&
+      bili.textContent?.includes("最后一段"),
+    "B 站文章保留标题、作者、时间、完整正文及小节",
+  );
+  check(
+    bili?.querySelectorAll("img").length === 1 &&
+      bili.querySelector("figure img")?.getAttribute("src") === data &&
+      !bili.textContent?.includes("分享投币控件") &&
+      !bili.textContent?.includes("评论不能导出"),
+    "B 站只提取正文及懒加载图片，排除封面、评论和页面控件",
+  );
+  opus.querySelector(".opus-module-content")!.replaceChildren();
+  check(extractBilibiliContent() === null, "B 站正文未加载时拒绝导出");
+  opus.remove();
+  check(
+    imageMessageType("www.bilibili.com", "https://i0.hdslb.com/bfs/new_dyn/test.png") ===
+      "x-pdf:bilibili-image" &&
+      imageMessageType("mp.weixin.qq.com", "https://mmbiz.qpic.cn/test.png") ===
+        "x-pdf:wechat-image" &&
+      imageMessageType("www.bilibili.com", "https://hdslb.com.evil.test/test.png") === null &&
+      imageMessageType("www.bilibili.com", "http://i0.hdslb.com/test.png") === null &&
+      imageMessageType("x.com", "https://i0.hdslb.com/test.png") === null &&
+      imageMessageType("www.bilibili.com", "https://mmbiz.qpic.cn/test.png") === null,
+    "跨域图片下载只允许对应站点的 HTTPS CDN，拒绝伪造域名及跨站调用",
+  );
 
   document.querySelector("#results")!.textContent = `PASS (${passed.length})\n${passed.join("\n")}`;
   document.documentElement.dataset.testState = "passed";
