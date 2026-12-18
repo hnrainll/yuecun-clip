@@ -282,6 +282,13 @@ function normalizeFlow(container: HTMLElement): void {
       if (child.tagName === "HR" || hasContent(child)) output.append(child);
     } else if (child.nodeName === "BR" && paragraph.lastChild?.nodeName === "BR") {
       flush();
+    } else if (
+      child instanceof HTMLElement &&
+      INLINE_TAGS.has(child.tagName) &&
+      child.firstElementChild
+    ) {
+      flattenToInline(child);
+      if (hasContent(child)) paragraph.append(child);
     } else paragraph.append(child);
   }
   flush();

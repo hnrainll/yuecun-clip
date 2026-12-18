@@ -295,6 +295,19 @@ function tweetSnippet(element: HTMLElement | null | undefined): string | undefin
   return Array.from(normalized).slice(0, 80).join("").trim();
 }
 
+function findArticleTime(
+  source: HTMLElement | null,
+  outerArticle: HTMLElement | null,
+): string | undefined {
+  const scope = outerArticle ?? source;
+  if (!scope) return undefined;
+  const owned = Array.from(scope.querySelectorAll<HTMLTimeElement>("time")).find((time) => {
+    const owner = time.closest("article");
+    return !owner || owner === scope || owner === source;
+  });
+  return owned?.getAttribute("datetime")?.trim() || owned?.textContent?.trim() || undefined;
+}
+
 function resolveXDetails(
   doc: Document,
   url: Pick<PageUrl, "pathname">,
@@ -319,7 +332,12 @@ function resolveXDetails(
     ? tweetSnippet(context.tweetText)
     : context.headingText ||
       source?.querySelector<HTMLElement>(SELECTORS.articleTitle)?.textContent?.trim();
-  const semanticAuthor = extractXAuthor(source);
+  // Logged-in X wraps twitterArticleReadView (itself an <article>) inside an outer tweet <article>
+  // that owns the author header and <time> footer.
+  const outerArticle = context.isTweet
+    ? null
+    : (source?.parentElement?.closest<HTMLElement>("article") ?? null);
+  const semanticAuthor = extractXAuthor(source) || extractXAuthor(outerArticle);
 
   // Tier 3: <h1> / document.title / URL handle.
   const heading = context.isTweet
@@ -333,7 +351,9 @@ function resolveXDetails(
     title: structuredTitle || semanticTitle || heading || parsedTab.title || cleanTab || "X 文章",
     author:
       structuredAuthor || semanticAuthor || parsedOg.author || parsedTab.author || handle || "X",
-    publishedAt: structured.publishedAt,
+    publishedAt:
+      structured.publishedAt ||
+      (context.isTweet ? undefined : findArticleTime(source, outerArticle)),
   };
 }
 

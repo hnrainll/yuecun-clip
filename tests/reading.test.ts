@@ -17,6 +17,7 @@ import {
   xArticleFallbackProseFixture,
   xArticleFixture,
   xArticleLinkOnlyFallbackFixture,
+  xLoggedInArticleFixture,
   xTweetFixture,
 } from "./fixtures";
 interface CorpusEntry {
@@ -836,6 +837,33 @@ try {
       );
     },
   );
+
+  // Inline links wrapping nested <div>s (e.g. X logged-in media links) must not leak <div>.
+  const wrappedMedia = normalize(
+    `<div><a href="https://example.com/media/1"><div><div><div><img src="${PIXEL_DATA}" alt="图"></div></div></div></a></div><div><strong><div>甲</div><div>乙</div></strong></div>`,
+  );
+  check(
+    !wrappedMedia.querySelector("div") &&
+      !!wrappedMedia.querySelector("figure > a > img") &&
+      wrappedMedia.querySelector("strong")?.textContent === "甲 乙",
+    "行内标签内嵌套的布局 div 会被压平，不残留到正文",
+  );
+
+  // Logged-in X article nests <article data-testid="twitterArticleReadView"> inside an outer tweet <article>.
+  withMounted(xLoggedInArticleFixture(), () => {
+    const url = new URL("https://x.com/author/status/888");
+    const extracted = extractDocument(document, url);
+    const rendered = extracted && renderDocument(extracted);
+    check(
+      extracted?.author === "登录态作者" &&
+        extracted.publishedAt === "2026-10-13T23:33:53.000Z" &&
+        rendered?.querySelector(".x-pdf-meta")?.textContent ===
+          new Date("2026-10-13T23:33:53.000Z").toLocaleString() &&
+        !rendered.querySelector(".x-pdf-body div, figure div, h2 div") &&
+        rendered.querySelectorAll("figure > a > img").length === 2,
+      "登录态 X 长文从外层 article 读取作者与发布时间，且不残留图片外层 div",
+    );
+  });
 
   // 15. Image CDN allowlist check.
   check(

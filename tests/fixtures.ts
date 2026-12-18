@@ -149,3 +149,28 @@ export function xArticleLinkOnlyFallbackFixture(): string {
     </main>
   `;
 }
+
+export function xLoggedInArticleFixture(): string {
+  return `
+    <main>
+      <article data-testid="tweet">
+        <div data-testid="User-Name"><span>登录态作者</span><br><span>@author</span></div>
+        <article data-testid="twitterArticleReadView">
+          <a href="https://x.com/author/article/888/media/1">
+            <div><div data-testid="tweetPhoto"><div><img src="${PIXEL_DATA}#cover" alt="封面"></div></div></div>
+          </a>
+          <div data-testid="twitter-article-title">登录态长文标题</div>
+          <div data-testid="twitterArticleRichTextView">
+            <div class="longform-unstyled"><span>第一段正文。</span></div>
+            <a href="https://x.com/author/article/888/media/2">
+              <div><div data-testid="tweetPhoto"><div><img src="${PIXEL_DATA}#body-img" alt="配图"></div></div></div>
+            </a>
+            <h2><div>小节标题</div></h2>
+            <article><time datetime="2020-01-01T00:00:00.000Z">引用帖时间</time></article>
+          </div>
+        </article>
+        <a href="https://x.com/author/status/888"><time datetime="2026-10-13T23:33:53.000Z">Oct 14, 2026</time></a>
+      </article>
+    </main>
+  `;
+}
