@@ -12,6 +12,8 @@ import {
   bilibiliOpusFixture,
   PIXEL_DATA,
   wechatArticleFixture,
+  wechatEmojiPlaceholderFixture,
+  wechatImagePostFixture,
   xArticleFallbackProseFixture,
   xArticleFixture,
   xArticleLinkOnlyFallbackFixture,
@@ -47,8 +49,6 @@ const realPageCorpora = import.meta.glob<CorpusEntry[]>("./real-pages/*-corpus.j
 const realBilibiliHtml = realPageHtmls["./real-pages/bilibili.html"];
 const realWechatHtml = realPageHtmls["./real-pages/wechat.html"];
 const realXHtml = realPageHtmls["./real-pages/x.html"];
-const realWechatEmojiHtml = realPageHtmls["./real-pages/wechat-emoji-placeholder.html"];
-const realWechatImagePostHtml = realPageHtmls["./real-pages/wechat-image-post-date.html"];
 const realXRepostHtml = realPageHtmls["./real-pages/x-repost.html"];
 const bilibiliCorpus = realPageCorpora["./real-pages/bilibili-corpus.json"];
 const wechatCorpus = realPageCorpora["./real-pages/wechat-corpus.json"];
@@ -655,35 +655,32 @@ try {
     });
   }
 
-  if (realWechatEmojiHtml) {
-    withMounted(realWechatEmojiHtml, () => {
+  withMounted(wechatEmojiPlaceholderFixture(), () => {
+    const result = extractContent(document, new URL("https://mp.weixin.qq.com/s/emoji-regression"));
+    const body = result?.querySelector(".x-pdf-body")?.textContent;
+    check(
+      body?.includes("保留正文内容。") && !body.includes("Image") && !body.includes("图片"),
+      "微信表情图的通用占位文字不应进入正文",
+    );
+  });
+
+  withHeadTags("", [metaTag("property", "og:title", "图文帖标题")], () => {
+    withMounted(wechatImagePostFixture(), () => {
       const result = extractContent(
         document,
-        new URL("https://mp.weixin.qq.com/s/TSNQKkRpN1qbKsT7BvzqIw"),
+        new URL("https://mp.weixin.qq.com/s/image-post-regression"),
       );
       const body = result?.querySelector(".x-pdf-body")?.textContent;
       check(
-        body?.includes("并且他们还认为老黄的AI黑科技未能奏效。") && !body.includes("Image"),
-        "真实微信表情图的通用占位文字不应进入正文",
+        result?.querySelector("h1")?.textContent === "图文帖标题" &&
+          result.querySelector(".x-pdf-meta")?.textContent?.includes("2026-12-01") &&
+          body?.includes("图文帖正文内容。") &&
+          !body.includes("图文帖标题") &&
+          !body.includes("2026-12-01"),
+        "微信图文帖跳过正文内重复标题与日期并保留正文内容",
       );
     });
-  }
-
-  if (realWechatImagePostHtml) {
-    withHeadTags("", [metaTag("property", "og:title", "爽，200块赚128")], () => {
-      withMounted(realWechatImagePostHtml, () => {
-        const result = extractContent(
-          document,
-          new URL("https://mp.weixin.qq.com/s/h2Fv9JJQyJ1brAhdi9csVg"),
-        );
-        check(
-          result?.querySelector(".x-pdf-meta")?.textContent?.includes("Dec 19, 2025") &&
-            !result.querySelector(".x-pdf-body")?.textContent?.includes("Dec 19, 2025"),
-          "真实微信图文的发布日期应出现在导出元信息中",
-        );
-      });
-    });
-  }
+  });
 
   const xRegressionUrl = new URL("https://x.com/i/articles/regression");
   withMounted(

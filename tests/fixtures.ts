@@ -21,6 +21,35 @@ export function wechatArticleFixture(): string {
   `;
 }
 
+export function wechatEmojiPlaceholderFixture(): string {
+  return `
+    <div id="img-content">
+      <h1 id="activity-name">微信表情占位测试</h1>
+      <div id="js_content">
+        <p>
+          保留正文内容。
+          <img alt="Image" data-src="${PIXEL_DATA}#https://res.wx.qq.com/t/wx_fed/we-emoji/res/v1.3.10/assets/1.png">
+          <img alt="图片" class="qqface_img" src="${PIXEL_DATA}#face">
+        </p>
+      </div>
+    </div>
+  `;
+}
+
+export function wechatImagePostFixture(): string {
+  return `
+    <div id="js_content">
+      <div id="js_image_content" class="image_content">
+        <h1 class="rich_media_title">图文帖标题</h1>
+        <p id="js_image_desc" class="share_notice">图文帖正文内容。</p>
+        <div class="rich_media_meta_list">
+          <span id="publish_time">2026-12-01</span>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 export function bilibiliOpusFixture(): string {
   return `
     <div class="bili-opus-view">
