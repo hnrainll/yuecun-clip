@@ -23,6 +23,7 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "typecheck": "tsc --noEmit",
+    "test": "node tests/run-reading.mjs",
     "test:reading": "vite --host 127.0.0.1"
   },
   "devDependencies": {

@@ -53,7 +53,7 @@ make install    # 安装依赖
 make dev        # 开发 Chrome 扩展
 make build      # 构建 Chrome 扩展
 make zip        # 构建并打包 Chrome 扩展（上传商店用）
-make check      # 检查格式、lint 和类型
+make check      # 检查格式、lint、类型和浏览器回归
 make format     # 格式化代码
 make clean      # 删除 .output / .wxt
 ```
@@ -65,10 +65,11 @@ pnpm lint           # oxlint
 pnpm format         # oxfmt 格式化
 pnpm format:check   # 检查格式
 pnpm typecheck      # tsc --noEmit
+pnpm test           # 用无头 Chrome 跑完整回归，失败时返回非零退出码
 pnpm test:reading   # 启动浏览器回归检查页面的开发服务器
 ```
 
-运行 `pnpm test:reading` 后打开终端给出的本地地址下的 `/tests/reading.html`，页面自动执行结构与排版检查，显示 PASS 或失败原因。覆盖容器嵌套、留白、强调、标题、列表、代码、表格、图片、X / B 站提取回归及图片 CDN 来源校验。
+运行 `pnpm test:reading` 后打开终端给出的本地地址下的 `/tests/reading.html`，页面自动执行结构与排版检查，显示 PASS 或失败原因。覆盖容器嵌套、留白、强调、标题、列表、代码、表格、图片、X / 微信 / B 站[完整页面回归](tests/real-pages/README.md)及图片 CDN 来源校验。命令行测试可通过 `CHROME_BIN` 指定浏览器路径。
 
 ## 目录结构
 

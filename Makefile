@@ -22,10 +22,11 @@ build: ## 构建 Chrome 扩展
 zip: ## 构建并打包 Chrome 扩展（上传商店用）
 	$(PNPM) zip
 
-check: ## 检查格式、lint 和类型
+check: ## 检查格式、lint、类型和浏览器回归
 	$(PNPM) format:check
 	$(PNPM) lint
 	$(PNPM) typecheck
+	$(PNPM) test
 
 format: ## 格式化代码
 	$(PNPM) format

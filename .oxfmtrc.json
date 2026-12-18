@@ -1,0 +1,3 @@
+{
+  "ignorePatterns": ["tests/real-pages/pages/**/*.html"]
+}
