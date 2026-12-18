@@ -17,15 +17,42 @@ import {
   xArticleLinkOnlyFallbackFixture,
   xTweetFixture,
 } from "./fixtures";
-import realBilibiliHtml from "./real-pages/bilibili.html?raw";
-import realWechatHtml from "./real-pages/wechat.html?raw";
-import realXHtml from "./real-pages/x.html?raw";
-import realWechatEmojiHtml from "./real-pages/wechat-emoji-placeholder.html?raw";
-import realWechatImagePostHtml from "./real-pages/wechat-image-post-date.html?raw";
-import realXRepostHtml from "./real-pages/x-repost.html?raw";
-import bilibiliCorpus from "./real-pages/bilibili-corpus.json";
-import wechatCorpus from "./real-pages/wechat-corpus.json";
-import xCorpus from "./real-pages/x-corpus.json";
+interface CorpusEntry {
+  url: string;
+  expected: {
+    kind: string;
+    title: string;
+    author?: string;
+    publishedAt?: string;
+    text: string;
+    images: string[];
+  };
+  layout: {
+    selector: string;
+    viewport: number;
+    width: number;
+    nodes: Record<string, string>[];
+  };
+}
+
+const realPageHtmls = import.meta.glob<string>("./real-pages/*.html", {
+  eager: true,
+  query: "?raw",
+  import: "default",
+});
+const realPageCorpora = import.meta.glob<CorpusEntry[]>("./real-pages/*-corpus.json", {
+  eager: true,
+  import: "default",
+});
+const realBilibiliHtml = realPageHtmls["./real-pages/bilibili.html"];
+const realWechatHtml = realPageHtmls["./real-pages/wechat.html"];
+const realXHtml = realPageHtmls["./real-pages/x.html"];
+const realWechatEmojiHtml = realPageHtmls["./real-pages/wechat-emoji-placeholder.html"];
+const realWechatImagePostHtml = realPageHtmls["./real-pages/wechat-image-post-date.html"];
+const realXRepostHtml = realPageHtmls["./real-pages/x-repost.html"];
+const bilibiliCorpus = realPageCorpora["./real-pages/bilibili-corpus.json"];
+const wechatCorpus = realPageCorpora["./real-pages/wechat-corpus.json"];
+const xCorpus = realPageCorpora["./real-pages/x-corpus.json"];
 
 const snapshots = import.meta.glob<string>("./real-pages/pages/*/*.html", {
   eager: true,
@@ -439,206 +466,224 @@ try {
     check(details.title === "B 站 OG 标题", "B 站 og:title 剥离站点后缀");
   });
 
-  // 12. DOM excerpts captured from public pages.
-  const realWechatTitle = "我用了五年，终于开始学会在不确定里工作";
-  const realWechatUrl = "https://mp.weixin.qq.com/s/t3HSaovAF_kk_tNyAQMDpg";
-  withHeadTags("", [metaTag("property", "og:title", realWechatTitle)], () => {
-    withMounted(realWechatHtml, () => {
-      const result = extractContent(document, new URL(realWechatUrl));
-      check(
-        result?.dataset.contentKind === "wechat" &&
-          result.querySelector("h1")?.textContent === realWechatTitle &&
-          result.dataset.documentAuthor === "刘勿锋" &&
-          result.querySelector(".x-pdf-body h2")?.textContent === "一 在答案之前" &&
-          result.querySelector(".x-pdf-body p")?.textContent?.trim() === "有一个问题，" &&
-          result.querySelector<HTMLAnchorElement>(".x-pdf-source a")?.href === realWechatUrl,
-        "真实微信页面保留公众号、正文和小节标题",
-      );
-    });
-  });
-
-  const realBilibiliUrl = "https://www.bilibili.com/opus/907932915033178114";
-  withMounted(realBilibiliHtml, () => {
-    const result = extractContent(document, new URL(realBilibiliUrl));
-    check(
-      result?.dataset.contentKind === "bilibili" &&
-        result.querySelector("h1")?.textContent === "哔哩哔哩平台发布专栏内容操作手册" &&
-        result.dataset.documentAuthor === "bili_40037357583" &&
-        result.querySelector(".x-pdf-meta")?.textContent?.includes("2024年03月12日 16:43") &&
-        result
-          .querySelector(".x-pdf-body h2 strong")
-          ?.textContent?.includes("通过浏览器进入哔哩哔哩平台") &&
-        result.querySelector(".x-pdf-body p")?.textContent?.trim() === "首先，打开浏览器" &&
-        result.querySelector<HTMLAnchorElement>(".x-pdf-source a")?.href === realBilibiliUrl,
-      "真实 B 站专栏保留作者、发布时间、强调和正文",
-    );
-  });
-
-  const realXUrl = "https://x.com/NASA/status/1592772202289430528";
-  withHeadTags("", [metaTag("property", "og:title", "NASA (@NASA) on X")], () => {
-    withMounted(realXHtml, () => {
-      const result = extractContent(document, new URL(realXUrl));
-      const tweet = result?.querySelector(".x-pdf-tweet-text");
-      check(
-        result?.dataset.contentKind === "tweet" &&
-          result.dataset.documentAuthor === "NASA" &&
-          result.querySelector(".x-pdf-meta")?.textContent === "2:50 PM · Nov 16, 2022" &&
-          tweet?.textContent?.includes("We are going.\n\n") &&
-          tweet.querySelector<HTMLAnchorElement>('a[href="https://x.com/NASA_SLS"]')
-            ?.textContent === "@NASA_SLS" &&
-          result.querySelector<HTMLAnchorElement>(".x-pdf-source a")?.href === realXUrl,
-        "真实 X 推文通过正文类名提取换行、提及链接与发布时间",
-      );
-    });
-  });
-
-  // 13. Compare the entire document against independently captured live-page content.
-  const seen = new Set<string>();
-  for (const [site, corpus] of Object.entries({
-    wechat: wechatCorpus,
-    x: xCorpus,
-    bilibili: bilibiliCorpus,
-  })) {
-    check(corpus.length >= 11, site + " 至少保留 11 个页面");
-    for (const fixture of corpus) {
-      const { url, expected } = fixture;
-      check(!seen.has(url), url + " 样例地址唯一");
-      seen.add(url);
-      const name = new URL(url).pathname.split("/").pop();
-      const path = `./real-pages/pages/${site}/${name}.html`;
-      const html = snapshots[path];
-      check(!!html, path + " 缺少快照");
-      if (!html) continue;
-      const doc = new DOMParser().parseFromString(html, "text/html");
-      check(
-        doc.querySelector('link[rel="canonical"]')?.getAttribute("href") === url,
-        path + " 原文地址",
-      );
-      // Restore the site's src/data-src selection before replaying the offline copy.
-      const embedded = new Set<string>();
-      for (const image of doc.images) {
-        const original = image.dataset.snapshotSrc;
-        const address = image.dataset.src || original;
-        if (address && image.getAttribute("src")?.startsWith("data:image/")) embedded.add(address);
-        if (original) image.setAttribute("src", original);
-        else image.removeAttribute("src");
-        image.removeAttribute("data-snapshot-src");
-      }
-      check(
-        expected.images.every((src) => embedded.has(src)),
-        path + " 缺少内嵌正文图片",
-      );
-      withSnapshot(doc, () => {
-        const target = document.querySelector(fixture.layout.selector);
-        if (target && innerWidth === fixture.layout.viewport) {
-          const width = target.getBoundingClientRect().width;
-          check(
-            Math.abs(width - fixture.layout.width) < 1,
-            url + " 正文宽度应为 " + fixture.layout.width + "，实际为 " + width,
-          );
-        }
-        const probes = [
-          target,
-          target?.querySelector("p,section,span"),
-          target?.querySelector("h1,h2,h3"),
-          target?.querySelector("img"),
-        ].filter((node): node is Element => !!node);
-        check(probes.length === fixture.layout.nodes.length, url + " 样式核对节点数量");
-        fixture.layout.nodes.forEach((expectedStyle, index) => {
-          const node = probes[index];
-          if (!node) return;
-          const actual = getComputedStyle(node);
-          const differences = Object.entries(expectedStyle)
-            .filter(([key, value]) => Reflect.get(actual, key) !== value)
-            .map(([key, value]) => key + " " + value + " → " + Reflect.get(actual, key));
-          check(!differences.length, url + " " + node.tagName + " 样式 " + differences.join(", "));
-        });
-        const extracted = extractDocument(document, new URL(url));
-        const result = extracted && renderDocument(extracted);
-        check(result?.dataset.contentKind === expected.kind, url + " 文档类型");
-        if (!result) return;
-        const body = result.querySelector(".x-pdf-body, .x-pdf-tweet-text");
-        const text = body?.textContent?.replace(/\s|\u200b|\u200c|\u200d|\ufeff/gu, "") ?? "";
-        const images = Array.from(body?.querySelectorAll("img") ?? [], (image) => image.src);
+  // 12. DOM excerpts captured from public pages (local-only optional fixtures).
+  if (realWechatHtml) {
+    const realWechatTitle = "我用了五年，终于开始学会在不确定里工作";
+    const realWechatUrl = "https://mp.weixin.qq.com/s/t3HSaovAF_kk_tNyAQMDpg";
+    withHeadTags("", [metaTag("property", "og:title", realWechatTitle)], () => {
+      withMounted(realWechatHtml, () => {
+        const result = extractContent(document, new URL(realWechatUrl));
         check(
-          !!expected.text && text === expected.text,
-          url + " 全文不一致，预期 " + expected.text.length + "，实际 " + text.length,
-        );
-        check(
-          images.length === expected.images.length &&
-            images.every((src, index) => src === expected.images[index]),
-          url +
-            " 正文图片地址或顺序不一致，预期 " +
-            expected.images.length +
-            "，实际 " +
-            images.length,
-        );
-        if (expected.kind === "tweet") {
-          check(!!result.dataset.documentTitle, url + " 推文标题");
-        } else {
-          check(result.querySelector("h1")?.textContent === expected.title, url + " 标题");
-        }
-        if (expected.author) {
-          check(
-            result.dataset.documentAuthor === expected.author,
-            url + " 作者应为 " + expected.author + "，实际为 " + result.dataset.documentAuthor,
-          );
-        }
-        const published = extracted?.publishedAt;
-        check(
-          published === expected.publishedAt,
-          url + " 发布时间应为 " + expected.publishedAt + "，实际为 " + published,
-        );
-        check(
-          result.querySelector<HTMLAnchorElement>(".x-pdf-source a")?.href === url,
-          url + " 原文链接",
+          result?.dataset.contentKind === "wechat" &&
+            result.querySelector("h1")?.textContent === realWechatTitle &&
+            result.dataset.documentAuthor === "刘勿锋" &&
+            result.querySelector(".x-pdf-body h2")?.textContent === "一 在答案之前" &&
+            result.querySelector(".x-pdf-body p")?.textContent?.trim() === "有一个问题，" &&
+            result.querySelector<HTMLAnchorElement>(".x-pdf-source a")?.href === realWechatUrl,
+          "真实微信页面保留公众号、正文和小节标题",
         );
       });
-    }
+    });
   }
 
-  check(Object.keys(snapshots).length === seen.size, "所有 HTML 快照均应有对应的测试预期");
-
-  // 14. Additional regression layouts.
-  const realXRepostUrl = new URL("https://x.com/NASA/status/2128678332552352132");
-  withMounted(realXRepostHtml, () => {
-    const result = extractContent(document, realXRepostUrl);
-    check(
-      result?.dataset.contentKind === "tweet" &&
-        result.querySelector(".x-pdf-tweet-text")?.textContent?.includes("After today’s flyby") &&
-        !result
-          .querySelector(".x-pdf-tweet-text")
-          ?.textContent?.includes("Europa Clipper is now") &&
-        result.querySelector<HTMLAnchorElement>(".x-pdf-source a")?.href === realXRepostUrl.href,
-      "真实 X 转发链接应提取主帖正文并保留转发地址",
-    );
-  });
-
-  withMounted(realWechatEmojiHtml, () => {
-    const result = extractContent(
-      document,
-      new URL("https://mp.weixin.qq.com/s/TSNQKkRpN1qbKsT7BvzqIw"),
-    );
-    const body = result?.querySelector(".x-pdf-body")?.textContent;
-    check(
-      body?.includes("并且他们还认为老黄的AI黑科技未能奏效。") && !body.includes("Image"),
-      "真实微信表情图的通用占位文字不应进入正文",
-    );
-  });
-
-  withHeadTags("", [metaTag("property", "og:title", "爽，200块赚128")], () => {
-    withMounted(realWechatImagePostHtml, () => {
-      const result = extractContent(
-        document,
-        new URL("https://mp.weixin.qq.com/s/h2Fv9JJQyJ1brAhdi9csVg"),
-      );
+  if (realBilibiliHtml) {
+    const realBilibiliUrl = "https://www.bilibili.com/opus/907932915033178114";
+    withMounted(realBilibiliHtml, () => {
+      const result = extractContent(document, new URL(realBilibiliUrl));
       check(
-        result?.querySelector(".x-pdf-meta")?.textContent?.includes("Dec 19, 2025") &&
-          !result.querySelector(".x-pdf-body")?.textContent?.includes("Dec 19, 2025"),
-        "真实微信图文的发布日期应出现在导出元信息中",
+        result?.dataset.contentKind === "bilibili" &&
+          result.querySelector("h1")?.textContent === "哔哩哔哩平台发布专栏内容操作手册" &&
+          result.dataset.documentAuthor === "bili_40037357583" &&
+          result.querySelector(".x-pdf-meta")?.textContent?.includes("2024年03月12日 16:43") &&
+          result
+            .querySelector(".x-pdf-body h2 strong")
+            ?.textContent?.includes("通过浏览器进入哔哩哔哩平台") &&
+          result.querySelector(".x-pdf-body p")?.textContent?.trim() === "首先，打开浏览器" &&
+          result.querySelector<HTMLAnchorElement>(".x-pdf-source a")?.href === realBilibiliUrl,
+        "真实 B 站专栏保留作者、发布时间、强调和正文",
       );
     });
-  });
+  }
+
+  if (realXHtml) {
+    const realXUrl = "https://x.com/NASA/status/1592772202289430528";
+    withHeadTags("", [metaTag("property", "og:title", "NASA (@NASA) on X")], () => {
+      withMounted(realXHtml, () => {
+        const result = extractContent(document, new URL(realXUrl));
+        const tweet = result?.querySelector(".x-pdf-tweet-text");
+        check(
+          result?.dataset.contentKind === "tweet" &&
+            result.dataset.documentAuthor === "NASA" &&
+            result.querySelector(".x-pdf-meta")?.textContent === "2:50 PM · Nov 16, 2022" &&
+            tweet?.textContent?.includes("We are going.\n\n") &&
+            tweet.querySelector<HTMLAnchorElement>('a[href="https://x.com/NASA_SLS"]')
+              ?.textContent === "@NASA_SLS" &&
+            result.querySelector<HTMLAnchorElement>(".x-pdf-source a")?.href === realXUrl,
+          "真实 X 推文通过正文类名提取换行、提及链接与发布时间",
+        );
+      });
+    });
+  }
+
+  // 13. Compare the entire document against independently captured live-page content (when present locally).
+  if (Object.keys(snapshots).length > 0 || wechatCorpus || xCorpus || bilibiliCorpus) {
+    const seen = new Set<string>();
+    for (const [site, corpus] of Object.entries({
+      wechat: wechatCorpus ?? [],
+      x: xCorpus ?? [],
+      bilibili: bilibiliCorpus ?? [],
+    })) {
+      check(corpus.length >= 11, site + " 至少保留 11 个页面");
+      for (const fixture of corpus) {
+        const { url, expected } = fixture;
+        check(!seen.has(url), url + " 样例地址唯一");
+        seen.add(url);
+        const name = new URL(url).pathname.split("/").pop();
+        const path = `./real-pages/pages/${site}/${name}.html`;
+        const html = snapshots[path];
+        check(!!html, path + " 缺少快照");
+        if (!html) continue;
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        check(
+          doc.querySelector('link[rel="canonical"]')?.getAttribute("href") === url,
+          path + " 原文地址",
+        );
+        // Restore the site's src/data-src selection before replaying the offline copy.
+        const embedded = new Set<string>();
+        for (const image of doc.images) {
+          const original = image.dataset.snapshotSrc;
+          const address = image.dataset.src || original;
+          if (address && image.getAttribute("src")?.startsWith("data:image/"))
+            embedded.add(address);
+          if (original) image.setAttribute("src", original);
+          else image.removeAttribute("src");
+          image.removeAttribute("data-snapshot-src");
+        }
+        check(
+          expected.images.every((src) => embedded.has(src)),
+          path + " 缺少内嵌正文图片",
+        );
+        withSnapshot(doc, () => {
+          const target = document.querySelector(fixture.layout.selector);
+          if (target && innerWidth === fixture.layout.viewport) {
+            const width = target.getBoundingClientRect().width;
+            check(
+              Math.abs(width - fixture.layout.width) < 1,
+              url + " 正文宽度应为 " + fixture.layout.width + "，实际为 " + width,
+            );
+          }
+          const probes = [
+            target,
+            target?.querySelector("p,section,span"),
+            target?.querySelector("h1,h2,h3"),
+            target?.querySelector("img"),
+          ].filter((node): node is Element => !!node);
+          check(probes.length === fixture.layout.nodes.length, url + " 样式核对节点数量");
+          fixture.layout.nodes.forEach((expectedStyle, index) => {
+            const node = probes[index];
+            if (!node) return;
+            const actual = getComputedStyle(node);
+            const differences = Object.entries(expectedStyle)
+              .filter(([key, value]) => Reflect.get(actual, key) !== value)
+              .map(([key, value]) => key + " " + value + " → " + Reflect.get(actual, key));
+            check(
+              !differences.length,
+              url + " " + node.tagName + " 样式 " + differences.join(", "),
+            );
+          });
+          const extracted = extractDocument(document, new URL(url));
+          const result = extracted && renderDocument(extracted);
+          check(result?.dataset.contentKind === expected.kind, url + " 文档类型");
+          if (!result) return;
+          const body = result.querySelector(".x-pdf-body, .x-pdf-tweet-text");
+          const text = body?.textContent?.replace(/\s|\u200b|\u200c|\u200d|\ufeff/gu, "") ?? "";
+          const images = Array.from(body?.querySelectorAll("img") ?? [], (image) => image.src);
+          check(
+            !!expected.text && text === expected.text,
+            url + " 全文不一致，预期 " + expected.text.length + "，实际 " + text.length,
+          );
+          check(
+            images.length === expected.images.length &&
+              images.every((src, index) => src === expected.images[index]),
+            url +
+              " 正文图片地址或顺序不一致，预期 " +
+              expected.images.length +
+              "，实际 " +
+              images.length,
+          );
+          if (expected.kind === "tweet") {
+            check(!!result.dataset.documentTitle, url + " 推文标题");
+          } else {
+            check(result.querySelector("h1")?.textContent === expected.title, url + " 标题");
+          }
+          if (expected.author) {
+            check(
+              result.dataset.documentAuthor === expected.author,
+              url + " 作者应为 " + expected.author + "，实际为 " + result.dataset.documentAuthor,
+            );
+          }
+          const published = extracted?.publishedAt;
+          check(
+            published === expected.publishedAt,
+            url + " 发布时间应为 " + expected.publishedAt + "，实际为 " + published,
+          );
+          check(
+            result.querySelector<HTMLAnchorElement>(".x-pdf-source a")?.href === url,
+            url + " 原文链接",
+          );
+        });
+      }
+    }
+
+    check(Object.keys(snapshots).length === seen.size, "所有 HTML 快照均应有对应的测试预期");
+  }
+
+  // 14. Additional regression layouts.
+  if (realXRepostHtml) {
+    const realXRepostUrl = new URL("https://x.com/NASA/status/2128678332552352132");
+    withMounted(realXRepostHtml, () => {
+      const result = extractContent(document, realXRepostUrl);
+      check(
+        result?.dataset.contentKind === "tweet" &&
+          result.querySelector(".x-pdf-tweet-text")?.textContent?.includes("After today’s flyby") &&
+          !result
+            .querySelector(".x-pdf-tweet-text")
+            ?.textContent?.includes("Europa Clipper is now") &&
+          result.querySelector<HTMLAnchorElement>(".x-pdf-source a")?.href === realXRepostUrl.href,
+        "真实 X 转发链接应提取主帖正文并保留转发地址",
+      );
+    });
+  }
+
+  if (realWechatEmojiHtml) {
+    withMounted(realWechatEmojiHtml, () => {
+      const result = extractContent(
+        document,
+        new URL("https://mp.weixin.qq.com/s/TSNQKkRpN1qbKsT7BvzqIw"),
+      );
+      const body = result?.querySelector(".x-pdf-body")?.textContent;
+      check(
+        body?.includes("并且他们还认为老黄的AI黑科技未能奏效。") && !body.includes("Image"),
+        "真实微信表情图的通用占位文字不应进入正文",
+      );
+    });
+  }
+
+  if (realWechatImagePostHtml) {
+    withHeadTags("", [metaTag("property", "og:title", "爽，200块赚128")], () => {
+      withMounted(realWechatImagePostHtml, () => {
+        const result = extractContent(
+          document,
+          new URL("https://mp.weixin.qq.com/s/h2Fv9JJQyJ1brAhdi9csVg"),
+        );
+        check(
+          result?.querySelector(".x-pdf-meta")?.textContent?.includes("Dec 19, 2025") &&
+            !result.querySelector(".x-pdf-body")?.textContent?.includes("Dec 19, 2025"),
+          "真实微信图文的发布日期应出现在导出元信息中",
+        );
+      });
+    });
+  }
 
   const xRegressionUrl = new URL("https://x.com/i/articles/regression");
   withMounted(

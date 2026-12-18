@@ -69,7 +69,7 @@ pnpm test           # 用无头 Chrome 跑完整回归，失败时返回非零�
 pnpm test:reading   # 启动浏览器回归检查页面的开发服务器
 ```
 
-运行 `pnpm test:reading` 后打开终端给出的本地地址下的 `/tests/reading.html`，页面自动执行结构与排版检查，显示 PASS 或失败原因。覆盖容器嵌套、留白、强调、标题、列表、代码、表格、图片、X / 微信 / B 站[完整页面回归](tests/real-pages/README.md)及图片 CDN 来源校验。命令行测试可通过 `CHROME_BIN` 指定浏览器路径。
+运行 `pnpm test:reading` 后打开终端给出的本地地址下的 `/tests/reading.html`，页面自动执行结构与排版检查，显示 PASS 或失败原因。覆盖容器嵌套、留白、强调、标题、列表、代码、表格、图片、X / 微信 / B 站提取回归及图片 CDN 来源校验；若本地存在未纳入版本控制的 `tests/real-pages/` 真实页面快照，会自动一并运行。命令行测试可通过 `CHROME_BIN` 指定浏览器路径。
 
 ## 目录结构
 
