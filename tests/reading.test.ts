@@ -1,11 +1,16 @@
 import { appendReadingContent, type ContentOptions } from "../entrypoints/content/normalize";
 import { readingCss } from "../entrypoints/content/typography";
-import {
-  extractBilibiliContent,
-  extractContent,
-  isSupportedPage,
-} from "../entrypoints/content/extract";
+import { extractContent, isSupportedPage, pageDetails } from "../entrypoints/content/extract";
 import { imageMessageType } from "../utils/image-source";
+import {
+  bilibiliOpusFixture,
+  PIXEL_DATA,
+  wechatArticleFixture,
+  xArticleFallbackProseFixture,
+  xArticleFixture,
+  xArticleLinkOnlyFallbackFixture,
+  xTweetFixture,
+} from "./fixtures";
 
 const passed: string[] = [];
 function check(condition: unknown, name: string): void {
@@ -23,7 +28,45 @@ function normalize(html: string, options: ContentOptions = {}): HTMLDivElement {
   return result;
 }
 
+function withMounted<T>(html: string, run: (container: HTMLDivElement) => T): T {
+  const container = document.createElement("div");
+  container.innerHTML = html;
+  document.body.append(container);
+  try {
+    return run(container);
+  } finally {
+    container.remove();
+  }
+}
+
+function withHeadTags<T>(title: string, tags: HTMLElement[], run: () => T): T {
+  const previousTitle = document.title;
+  document.title = title;
+  for (const tag of tags) document.head.append(tag);
+  try {
+    return run();
+  } finally {
+    document.title = previousTitle;
+    for (const tag of tags) tag.remove();
+  }
+}
+
+function metaTag(attr: "property" | "name", key: string, content: string): HTMLMetaElement {
+  const tag = document.createElement("meta");
+  tag.setAttribute(attr, key);
+  tag.content = content;
+  return tag;
+}
+
+function jsonLdTag(content: string): HTMLScriptElement {
+  const tag = document.createElement("script");
+  tag.type = "application/ld+json";
+  tag.textContent = content;
+  return tag;
+}
+
 try {
+  // 1. Core normalization behavior.
   const plain = normalize("<p>第一段<strong>强调</strong>。</p><p>第二段。</p>");
   const nested = normalize(`<section style="line-height:3;margin:100px;font-size:36px">
     <section><p><span>第一段<strong>强调</strong>。</span></p></section>
@@ -75,13 +118,12 @@ try {
   const tweet = normalize("<div>第一行\n第二行</div>", { preserveWhitespace: true });
   check(tweet.textContent === "第一行\n第二行", "推文保留原始文本换行");
 
-  const data = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
   const image = normalize(
-    `<section><img src="${data}#placeholder" data-src="${data}" onerror="this.dataset.failed='1'"></section>`,
+    `<section><img src="${PIXEL_DATA}#placeholder" data-src="${PIXEL_DATA}" onerror="this.dataset.failed='1'"></section>`,
     { preferLazyImages: true },
   );
   check(
-    image.querySelector("figure > img")?.getAttribute("src") === data,
+    image.querySelector("figure > img")?.getAttribute("src") === PIXEL_DATA,
     "懒加载图片使用真实资源并生成图片块",
   );
   const safe = normalize(
@@ -92,6 +134,60 @@ try {
     "源脚本、事件与危险链接不进入阅读文档",
   );
 
+  // 2. Task 1: flatten illegal block/flow elements inside headings.
+  const nestedHeading = normalize(
+    "<h2><section><p>第一</p><p><strong>第二</strong></p></section></h2><h3><div>Hello</div><div>World</div></h3><h4><ul><li>项</li></ul></h4><h5><div><hr></div></h5>",
+  );
+  check(
+    !nestedHeading.querySelector("h2 p, h2 div, h3 p, h3 div, h4 ul, h4 li"),
+    "标题内不产生 p/div/ul 等非法块级嵌套",
+  );
+  check(
+    nestedHeading.querySelector("h2")?.innerHTML === "第一 <strong>第二</strong>" &&
+      nestedHeading.querySelector("h3")?.textContent === "Hello World" &&
+      nestedHeading.querySelector("h4")?.textContent === "项" &&
+      !nestedHeading.querySelector("h5"),
+    "标题压平保留行内强调、隔开相邻块文本并移除空标题",
+  );
+
+  // 3. Task 3: skip CSS-hidden nodes and avoid duplicate getComputedStyle calls.
+  const hidden = normalize(
+    `<p>可见</p><div style="display:none">隐藏块<img src="${PIXEL_DATA}"></div><span style="visibility:hidden">隐藏行内</span><p hidden>hidden属性</p><p aria-hidden="true">aria隐藏</p>`,
+  );
+  check(
+    hidden.textContent === "可见" && hidden.querySelectorAll("img").length === 0,
+    "跳过 display:none、visibility:hidden、hidden 与 aria-hidden 节点",
+  );
+  const originalGetComputedStyle = window.getComputedStyle;
+  let styleCalls = 0;
+  window.getComputedStyle = ((...args: Parameters<typeof getComputedStyle>) => {
+    styleCalls += 1;
+    return originalGetComputedStyle.apply(window, args);
+  }) as typeof getComputedStyle;
+  try {
+    const perfSource = document.createElement("div");
+    perfSource.innerHTML =
+      '<section style="font-weight:700"><p><span>一</span><span>二</span></p><p><span>三</span></p></section>';
+    document.body.append(perfSource);
+    const elementCount = 1 + perfSource.querySelectorAll("*").length;
+    const perfOut = document.createElement("div");
+    appendReadingContent(perfSource, perfOut);
+    perfSource.remove();
+    check(styleCalls <= elementCount + 1, "样式透传避免对同一节点重复调用 getComputedStyle");
+  } finally {
+    window.getComputedStyle = originalGetComputedStyle;
+  }
+
+  // 4. Task 4: normalize.ts itself is site-agnostic without injected hooks.
+  const rawXLike = normalize(
+    `<div data-testid="like">保留文本</div><img src="${PIXEL_DATA}#/profile_images/1.png" alt="a"><img src="${PIXEL_DATA}#/emoji/1.png" alt="e">`,
+  );
+  check(
+    rawXLike.textContent?.includes("保留文本") && rawXLike.querySelectorAll("img").length === 2,
+    "未注入钩子时 normalize 保持站点无关，不硬编码过滤 X 节点",
+  );
+
+  // 5. Shared typography checks.
   const style = document.createElement("style");
   style.textContent = readingCss(".html-reader") + readingCss("#pdf-reader");
   document.head.append(style);
@@ -114,71 +210,201 @@ try {
   plain.remove();
   nested.remove();
 
-  // X adapter contract: only the focused post, with the same semantic normalizer.
-  const previousUrl = location.href;
-  history.replaceState(null, "", "/tester/status/123");
-  const main = document.createElement("main");
-  main.innerHTML =
-    '<article><a href="/tester/status/123">日期</a><div data-testid="User-Name">作者</div><div data-testid="tweetText">正文<strong>强调</strong>\n第二行</div></article><article><a href="/tester/status/456">日期</a><div data-testid="tweetText">回复不能导出</div></article>';
-  document.body.append(main);
-  const post = extractContent();
+  // 6. URL matching (including X hostname validation and Bilibili /read exclusion).
   check(
-    !!post?.querySelector(".x-pdf-tweet-text strong") &&
-      !post.textContent?.includes("回复不能导出"),
-    "X 推文提取保留强调且排除回复",
+    isSupportedPage(new URL("https://x.com/tester/status/123")) &&
+      isSupportedPage(new URL("https://twitter.com/tester/statuses/123")) &&
+      isSupportedPage(new URL("https://x.com/i/articles/abc")) &&
+      !isSupportedPage(new URL("https://example.com/tester/status/123")) &&
+      !isSupportedPage(new URL("https://x.com/home")),
+    "X 仅在 x.com / twitter.com 的推文与文章页启用导出",
   );
-  main.innerHTML =
-    '<div data-testid="twitterArticleReadView"><div data-testid="twitterArticleRichTextView"><h1>文章标题</h1><section><p>文章正文</p></section><h2>小节</h2></div></div>';
-  const article = extractContent();
   check(
-    article?.querySelectorAll("h1").length === 1 &&
-      article.querySelector("h1")?.textContent === "文章标题" &&
-      article.querySelector("h2")?.textContent === "小节",
-    "X 文章正文内的标题只提取一次，保留小节层级",
+    isSupportedPage(new URL("https://mp.weixin.qq.com/s/abc123")) &&
+      isSupportedPage(new URL("https://mp.weixin.qq.com/s?__biz=MzA&mid=1")) &&
+      !isSupportedPage(new URL("https://mp.weixin.qq.com/cgi-bin/home")),
+    "微信仅在文章页启用导出",
   );
-  main.remove();
-  history.replaceState(null, "", previousUrl);
-
   check(
     isSupportedPage(
       new URL("https://www.bilibili.com/opus/1275777317582405632?spm_id_from=test"),
     ) &&
       !isSupportedPage(new URL("https://www.bilibili.com/opus/")) &&
       !isSupportedPage(new URL("https://www.bilibili.com/opus/123/comments")) &&
+      !isSupportedPage(new URL("https://www.bilibili.com/read/cv123")) &&
       !isSupportedPage(new URL("https://www.bilibili.com/video/BV123")),
     "B 站仅在 opus 文章详情页启用导出",
   );
-  const opus = document.createElement("div");
-  opus.className = "bili-opus-view";
-  opus.innerHTML = `<div class="opus-module-top"><img src="${data}#cover"></div>
-    <div class="opus-module-title__text">B 站文章标题</div>
-    <div class="opus-module-author__name">文章作者</div>
-    <div class="opus-module-author__pub__text">编辑于 2026年11月29日 12:42</div>
-    <div class="opus-module-content opus-paragraph-children">
-      <p>第一段<strong>强调</strong></p><h2>小节</h2><p>最后一段</p>
-      <div class="opus-para-pic"><div class="opus-pic-view"><img src="${data}#placeholder" data-src="${data}"></div></div>
-    </div><div class="opus-module-bottom">分享投币控件</div>
-    <div class="comments">评论不能导出</div>`;
-  document.body.append(opus);
-  const bili = extractBilibiliContent();
-  check(
-    bili?.querySelector("h1")?.textContent === "B 站文章标题" &&
-      bili.querySelector(".x-pdf-meta")?.textContent === "文章作者 · 编辑于 2026年11月29日 12:42" &&
-      bili.querySelector(".x-pdf-body strong")?.textContent === "强调" &&
-      bili.querySelector("h2")?.textContent === "小节" &&
-      bili.textContent?.includes("最后一段"),
-    "B 站文章保留标题、作者、时间、完整正文及小节",
-  );
-  check(
-    bili?.querySelectorAll("img").length === 1 &&
-      bili.querySelector("figure img")?.getAttribute("src") === data &&
-      !bili.textContent?.includes("分享投币控件") &&
-      !bili.textContent?.includes("评论不能导出"),
-    "B 站只提取正文及懒加载图片，排除封面、评论和页面控件",
-  );
-  opus.querySelector(".opus-module-content")!.replaceChildren();
-  check(extractBilibiliContent() === null, "B 站正文未加载时拒绝导出");
-  opus.remove();
+
+  // 7. WeChat adapter fixture.
+  withMounted(wechatArticleFixture(), (container) => {
+    const wechatUrl = new URL("https://mp.weixin.qq.com/s?__biz=MzA&mid=1");
+    const wechat = extractContent(document, wechatUrl);
+    check(
+      wechat?.dataset.contentKind === "wechat" &&
+        wechat.dataset.documentTitle === "微信测试文章" &&
+        wechat.dataset.documentAuthor === "张三" &&
+        wechat.querySelector("h1")?.textContent === "微信测试文章" &&
+        wechat.querySelector(".x-pdf-meta")?.textContent === "张三 · 2026-12-01 09:00",
+      "微信文章提取标题、去重元信息与 dataset 字段",
+    );
+    check(
+      wechat?.querySelectorAll("img").length === 1 &&
+        wechat.querySelector("figure > img")?.getAttribute("src") === `${PIXEL_DATA}#wechat-real` &&
+        wechat.textContent?.includes("[微笑]") &&
+        wechat.textContent?.includes("[愉快]"),
+      "微信表情图转为文本，仅懒加载正文图进入 figure",
+    );
+    check(
+      !wechat?.textContent?.includes("隐藏占位") &&
+        !wechat?.textContent?.includes("防采集文字") &&
+        wechat?.querySelector<HTMLAnchorElement>(".x-pdf-source a")?.href === wechatUrl.href,
+      "微信跳过隐藏节点并保留原文查询参数",
+    );
+    container.querySelector("#js_content")!.replaceChildren();
+    check(extractContent(document, wechatUrl) === null, "微信正文未加载时拒绝导出");
+  });
+
+  // 8. Bilibili adapter fixture.
+  withMounted(bilibiliOpusFixture(), (container) => {
+    const biliUrl = new URL("https://www.bilibili.com/opus/1275777317582405632?spm_id_from=test");
+    const bili = extractContent(document, biliUrl);
+    check(
+      bili?.dataset.contentKind === "bilibili" &&
+        bili.querySelector("h1")?.textContent === "B 站文章标题" &&
+        bili.querySelector(".x-pdf-meta")?.textContent ===
+          "文章作者 · 编辑于 2026年11月29日 12:42" &&
+        bili.querySelector(".x-pdf-body strong")?.textContent === "强调" &&
+        bili.querySelector("h2")?.textContent === "小节" &&
+        bili.textContent?.includes("[doge]") &&
+        bili.textContent?.includes("最后一段"),
+      "B 站文章保留标题、作者、时间、正文及表情文本",
+    );
+    check(
+      bili?.querySelectorAll("img").length === 1 &&
+        bili.querySelector("figure img")?.getAttribute("src") === PIXEL_DATA &&
+        !bili.textContent?.includes("分享投币控件") &&
+        !bili.textContent?.includes("评论不能导出") &&
+        bili.querySelector<HTMLAnchorElement>(".x-pdf-source a")?.href ===
+          "https://www.bilibili.com/opus/1275777317582405632",
+      "B 站排除封面、评论与控件，并剥离原文链接查询参数",
+    );
+    container.querySelector(".opus-module-content")!.replaceChildren();
+    check(extractContent(document, biliUrl) === null, "B 站正文未加载时拒绝导出");
+  });
+
+  // 9. X tweet and long article fixtures.
+  withMounted(xTweetFixture(), () => {
+    const tweetUrl = new URL("https://x.com/tester/status/123?s=20");
+    const post = extractContent(document, tweetUrl);
+    check(
+      post?.dataset.contentKind === "tweet" &&
+        post.dataset.documentAuthor === "作者甲" &&
+        !!post.querySelector(".x-pdf-tweet-text strong") &&
+        post.textContent?.includes("😀") &&
+        post.querySelectorAll("img").length === 1 &&
+        post.querySelector("figure img")?.getAttribute("src") === `${PIXEL_DATA}#photo-1` &&
+        !post.textContent?.includes("回复不能导出") &&
+        !post.textContent?.includes("99") &&
+        !post.textContent?.includes("转发") &&
+        post.querySelector<HTMLAnchorElement>(".x-pdf-source a")?.href ===
+          "https://x.com/tester/status/123",
+      "X 推文提取保留强调与表情、跳过头像和互动控件并排除回复",
+    );
+  });
+
+  withMounted(xArticleFixture(), () => {
+    const articleUrl = new URL("https://x.com/i/articles/999");
+    const article = extractContent(document, articleUrl);
+    check(
+      article?.dataset.contentKind === "article" &&
+        article.querySelectorAll("h1").length === 1 &&
+        article.querySelector("h1")?.textContent === "文章标题" &&
+        article.querySelector(".x-pdf-body h2")?.textContent === "小节 子标题" &&
+        !article.querySelector("h2 div, h2 p") &&
+        !article.querySelector(".x-pdf-meta") &&
+        !article.textContent?.includes("收藏控件") &&
+        article.querySelector("img")?.getAttribute("src") === `${PIXEL_DATA}#cover`,
+      "X 长文保留封面与正文容器、标题不重复且压平小节嵌套",
+    );
+  });
+
+  // 10. Task 2: findArticleProse scoring fallback.
+  withMounted(xArticleFallbackProseFixture(), () => {
+    const fallback = extractContent(document, new URL("https://x.com/i/articles/fallback"));
+    check(
+      fallback?.querySelector("h1")?.textContent === "兜底长文标题" &&
+        fallback.textContent?.includes("第一段足够长的正文内容") &&
+        fallback.textContent?.includes("第二段足够长的正文内容") &&
+        !fallback.textContent?.includes("评论内容") &&
+        !fallback.textContent?.includes("短推荐") &&
+        !fallback.textContent?.includes("推荐阅读链接"),
+      "findArticleProse 按长度与密度命中正文并排除评论与杂项段落",
+    );
+  });
+
+  withMounted(xArticleLinkOnlyFallbackFixture(), () => {
+    const linkOnly = extractContent(document, new URL("https://x.com/i/articles/links"));
+    check(linkOnly === null, "findArticleProse 拒绝纯链接列表兜底");
+  });
+
+  // 11. Task 5: 3-tier metadata fallback & non-English X titles.
+  const xStatusUrl = new URL("https://x.com/alice/status/777");
+  withHeadTags('Alice on X: "English tweet title" / X', [], () => {
+    const details = pageDetails(undefined, document, xStatusUrl);
+    check(
+      details.title === "English tweet title" && details.author === "Alice",
+      "解析英文 X 页面标题与作者",
+    );
+  });
+  withHeadTags('X 上的 张三: "中文推文标题" / X', [], () => {
+    const details = pageDetails(undefined, document, xStatusUrl);
+    check(
+      details.title === "中文推文标题" && details.author === "张三",
+      "解析中文 X 页面标题（X 上的 作者）",
+    );
+  });
+  withHeadTags("李四在 X 上：“另一条中文推文” / X", [], () => {
+    const details = pageDetails(undefined, document, xStatusUrl);
+    check(
+      details.title === "另一条中文推文" && details.author === "李四",
+      "解析中文 X 页面标题（作者在 X 上）",
+    );
+  });
+  withHeadTags("Xユーザーの太郎さん: 「日本語ツイート」 / X", [], () => {
+    const details = pageDetails(undefined, document, xStatusUrl);
+    check(
+      details.title === "日本語ツイート" && details.author === "太郎",
+      "解析日文 X 页面标题与作者",
+    );
+  });
+  withMounted(xArticleFixture(), () => {
+    withHeadTags(
+      "兜底标题 / X",
+      [
+        metaTag("property", "og:title", "OG 优先标题"),
+        jsonLdTag("{invalid json"),
+        jsonLdTag(
+          JSON.stringify({
+            "@graph": [{ "@type": "Article", headline: "LD 标题", author: { name: "LD 作者" } }],
+          }),
+        ),
+      ],
+      () => {
+        const details = pageDetails(undefined, document, new URL("https://x.com/i/articles/999"));
+        check(
+          details.title === "OG 优先标题" && details.author === "LD 作者",
+          "og:* 与 JSON-LD 优先于语义选择器且容错非法 JSON",
+        );
+      },
+    );
+  });
+  withHeadTags("普通页面", [metaTag("property", "og:title", "B 站 OG 标题 - 哔哩哔哩")], () => {
+    const details = pageDetails(undefined, document, new URL("https://www.bilibili.com/opus/1"));
+    check(details.title === "B 站 OG 标题", "B 站 og:title 剥离站点后缀");
+  });
+
+  // 12. Image CDN allowlist check.
   check(
     imageMessageType("www.bilibili.com", "https://i0.hdslb.com/bfs/new_dyn/test.png") ===
       "x-pdf:bilibili-image" &&

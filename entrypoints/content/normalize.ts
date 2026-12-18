@@ -1,9 +1,20 @@
 // A detached semantic DOM is the intermediate document. No site selectors or layout CSS here.
+export type ImageKind = "content" | "emoji" | "skip";
+
 export interface ContentOptions {
   preferLazyImages?: boolean;
   preserveWhitespace?: boolean;
   exclude?: HTMLElement;
+  shouldSkip?: (element: HTMLElement) => boolean;
+  classifyImage?: (image: HTMLImageElement, url: string) => ImageKind;
 }
+
+interface InheritedStyle {
+  fontWeight: number;
+  fontStyle: string;
+}
+
+const DEFAULT_STYLE: InheritedStyle = { fontWeight: 400, fontStyle: "normal" };
 
 const SKIP_TAGS = new Set([
   "BUTTON",
@@ -20,15 +31,6 @@ const SKIP_TAGS = new Set([
   "CANVAS",
   "NOSCRIPT",
   "TEMPLATE",
-]);
-const SKIP_TEST_IDS = new Set([
-  "caret",
-  "reply",
-  "retweet",
-  "like",
-  "bookmark",
-  "share",
-  "tweetButton",
 ]);
 const INLINE_TAGS = new Set([
   "A",
@@ -67,6 +69,7 @@ const BLOCK_TAGS = new Set([
   "TH",
   "TD",
 ]);
+const HEADING_TAGS = new Set(["H1", "H2", "H3", "H4", "H5", "H6"]);
 const FLOW_TAGS = new Set(["DIV", "P", "SECTION", "ARTICLE", "HEADER", "FOOTER"]);
 
 export function imageUrl(image: HTMLImageElement, options: ContentOptions = {}): string {
@@ -90,9 +93,11 @@ export function appendImage(
   options: ContentOptions = {},
 ): void {
   const url = imageUrl(source, options);
-  if (!url || url.includes("/profile_images/")) return;
-  if (url.includes("/emoji/")) {
-    parent.append(document.createTextNode(source.alt));
+  if (!url) return;
+  const kind = options.classifyImage?.(source, url) ?? "content";
+  if (kind === "skip") return;
+  if (kind === "emoji") {
+    if (source.alt) parent.append(document.createTextNode(source.alt));
     return;
   }
   const image = document.createElement("img");
@@ -131,14 +136,32 @@ function wrapEmphasis(target: HTMLElement, tag: "strong" | "em"): void {
   target.replaceChildren(output);
 }
 
-function emphasis(source: HTMLElement, target: HTMLElement): void {
-  if (!source.isConnected || /^(H[1-6]|STRONG|B|EM|I|PRE|CODE)$/.test(source.tagName)) return;
-  const style = getComputedStyle(source);
-  const parent = source.parentElement ? getComputedStyle(source.parentElement) : null;
-  if (Number(style.fontWeight) >= 600 && Number(parent?.fontWeight || 400) < 600) {
+function parseFontWeight(value: string | undefined): number {
+  if (!value) return 400;
+  if (value === "bold" || value === "bolder") return 700;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 400;
+}
+
+function readInheritedStyle(style: CSSStyleDeclaration | null): InheritedStyle {
+  return {
+    fontWeight: parseFontWeight(style?.fontWeight),
+    fontStyle: style?.fontStyle || "normal",
+  };
+}
+
+function emphasis(
+  source: HTMLElement,
+  target: HTMLElement,
+  hasComputed: boolean,
+  current: InheritedStyle,
+  parent: InheritedStyle,
+): void {
+  if (!hasComputed || /^(H[1-6]|STRONG|B|EM|I|PRE|CODE)$/.test(source.tagName)) return;
+  if (current.fontWeight >= 600 && parent.fontWeight < 600) {
     wrapEmphasis(target, "strong");
   }
-  if (style.fontStyle === "italic" && parent?.fontStyle !== "italic") {
+  if (current.fontStyle === "italic" && parent.fontStyle !== "italic") {
     wrapEmphasis(target, "em");
   }
 }
@@ -148,6 +171,7 @@ function copyNode(
   parent: HTMLElement,
   options: ContentOptions,
   headingOffset: number,
+  parentStyle: InheritedStyle,
 ): void {
   if (source.nodeType === Node.TEXT_NODE) {
     const text = source.textContent || "";
@@ -164,11 +188,13 @@ function copyNode(
     SKIP_TAGS.has(source.tagName) ||
     source.hidden ||
     source.getAttribute("aria-hidden") === "true" ||
-    source.hasAttribute("data-post-avatar") ||
-    source.hasAttribute("data-engagement-action") ||
-    SKIP_TEST_IDS.has(source.dataset.testid || "")
+    options.shouldSkip?.(source)
   )
     return;
+  const computed = source.isConnected ? getComputedStyle(source) : null;
+  const display = computed ? computed.display : source.style.display;
+  const visibility = computed ? computed.visibility : source.style.visibility;
+  if (display === "none" || visibility === "hidden") return;
   if (source instanceof HTMLImageElement) {
     appendImage(parent, source, options);
     return;
@@ -180,8 +206,7 @@ function copyNode(
         BLOCK_TAGS.has(source.tagName) ||
         FLOW_TAGS.has(source.tagName)
       ? source.tagName.toLowerCase()
-      : source.isConnected &&
-          ["block", "flex", "grid", "flow-root"].includes(getComputedStyle(source).display)
+      : computed && ["block", "flex", "grid", "flow-root"].includes(computed.display)
         ? "div"
         : "span";
   const target = document.createElement(tag);
@@ -201,8 +226,11 @@ function copyNode(
   }
   const childOptions =
     source.tagName === "PRE" ? { ...options, preserveWhitespace: true } : options;
-  for (const child of source.childNodes) copyNode(child, target, childOptions, headingOffset);
-  emphasis(source, target);
+  const currentStyle = computed ? readInheritedStyle(computed) : parentStyle;
+  for (const child of source.childNodes) {
+    copyNode(child, target, childOptions, headingOffset, currentStyle);
+  }
+  emphasis(source, target, computed !== null, currentStyle, parentStyle);
   // Drop inert inline wrappers, including all original classes, spacing and fixed sizes.
   if (tag === "span") parent.append(...target.childNodes);
   else if (hasContent(target) || tag === "br" || tag === "hr") parent.append(target);
@@ -251,7 +279,7 @@ function normalizeFlow(container: HTMLElement): void {
     } else if (child instanceof HTMLElement && BLOCK_TAGS.has(child.tagName)) {
       flush();
       normalizeBlock(child);
-      output.append(child);
+      if (child.tagName === "HR" || hasContent(child)) output.append(child);
     } else if (child.nodeName === "BR" && paragraph.lastChild?.nodeName === "BR") {
       flush();
     } else paragraph.append(child);
@@ -260,8 +288,63 @@ function normalizeFlow(container: HTMLElement): void {
   container.replaceChildren(output);
 }
 
+function endsWithSpaceOrBreak(node: Node | null): boolean {
+  if (!node || node.nodeName === "BR") return true;
+  const text = node.textContent || "";
+  return text.length > 0 && /\s$/.test(text);
+}
+
+function startsWithSpaceOrBreak(node: Node | null): boolean {
+  if (!node || node.nodeName === "BR") return true;
+  const text = node.textContent || "";
+  return text.length > 0 && /^\s/.test(text);
+}
+
+function flattenToInline(container: HTMLElement): void {
+  const output = document.createDocumentFragment();
+  let afterBlock = false;
+  const maybeSeparate = (next: Node | null): void => {
+    if (!endsWithSpaceOrBreak(output.lastChild) && !startsWithSpaceOrBreak(next)) {
+      output.append(document.createTextNode(" "));
+    }
+  };
+  for (const child of Array.from(container.childNodes)) {
+    if (child.nodeType === Node.TEXT_NODE) {
+      if (child.textContent) {
+        if (afterBlock) maybeSeparate(child);
+        output.append(child);
+        if (child.textContent.trim()) afterBlock = false;
+      }
+      continue;
+    }
+    if (!(child instanceof HTMLElement) || child.tagName === "HR") continue;
+    if (INLINE_TAGS.has(child.tagName) || child.tagName === "IMG") {
+      if (child.tagName !== "BR" && child.tagName !== "IMG") {
+        flattenToInline(child);
+        if (!hasContent(child)) continue;
+      }
+      if (afterBlock) maybeSeparate(child);
+      output.append(child);
+      afterBlock = false;
+      continue;
+    }
+    // HTML5 forbids block/flow elements inside headings; unwrap while keeping words separated.
+    flattenToInline(child);
+    if (!hasContent(child)) continue;
+    maybeSeparate(child.firstChild);
+    output.append(...child.childNodes);
+    afterBlock = true;
+  }
+  container.replaceChildren(output);
+}
+
 function normalizeBlock(block: HTMLElement): void {
   if (block.tagName === "PRE") return;
+  if (HEADING_TAGS.has(block.tagName)) {
+    flattenToInline(block);
+    trimBreaks(block);
+    return;
+  }
   if (["LI", "BLOCKQUOTE", "FIGCAPTION", "TD", "TH"].includes(block.tagName)) {
     normalizeFlow(block);
     return;
@@ -286,8 +369,13 @@ export function appendReadingContent(
   )
     ? 1
     : 0;
+  const parentElement = source instanceof HTMLElement ? source.parentElement : null;
+  const initialStyle =
+    parentElement && parentElement.isConnected
+      ? readInheritedStyle(getComputedStyle(parentElement))
+      : DEFAULT_STYLE;
   const content = document.createElement("div");
-  copyNode(source, content, options, headingOffset);
+  copyNode(source, content, options, headingOffset, initialStyle);
   normalizeFlow(content);
   parent.append(...content.childNodes);
 }
