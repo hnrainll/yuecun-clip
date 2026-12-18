@@ -12,13 +12,11 @@ const chrome =
     : "google-chrome");
 const dir = await mkdtemp(join(tmpdir(), "yuecun-reading-"));
 try {
-  await promisify(execFile)("vite", [
-    "build",
-    "--config",
-    "tests/vite.config.mjs",
-    "--outDir",
-    dir,
-  ]);
+  await promisify(execFile)(
+    "vite",
+    ["build", "--config", "tests/vite.config.mjs", "--outDir", dir],
+    { shell: process.platform === "win32" },
+  );
   const html = await readFile("tests/reading.html", "utf8");
   const path = join(dir, "test.html");
   await writeFile(path, html.replace('type="module" src="./reading.test.ts"', 'src="./test.js"'));

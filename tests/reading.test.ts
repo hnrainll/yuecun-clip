@@ -752,6 +752,94 @@ try {
     },
   );
 
+  // X article ISO publishedAt stays raw in ExtractedDocument but renders formatted in .x-pdf-meta.
+  const isoPublished = "2026-10-13T23:33:53.000Z";
+  withHeadTags("", [metaTag("property", "article:published_time", isoPublished)], () => {
+    withMounted(
+      '<main><div data-testid="twitterArticleReadView"><h1>带时间的长文</h1><div data-article-part="body"><p>正文段落</p></div></div></main>',
+      () => {
+        const extracted = extractDocument(document, xRegressionUrl);
+        const rendered = extracted && renderDocument(extracted);
+        check(
+          extracted?.publishedAt === isoPublished &&
+            rendered?.querySelector(".x-pdf-meta")?.textContent ===
+              new Date(isoPublished).toLocaleString(),
+          "X 长文保留原始 ISO 发布时间并在元信息中格式化展示",
+        );
+      },
+    );
+  });
+
+  // article:author URL is filtered uniformly across platforms (not just X).
+  withHeadTags("", [metaTag("property", "article:author", "https://example.com/u/1")], () => {
+    withMounted(
+      '<h1 id="activity-name">微信标题</h1><a id="js_name">真实公众号</a><div id="js_content"><p>正文</p></div>',
+      () => {
+        const details = pageDetails(undefined, document, new URL("https://mp.weixin.qq.com/s/abc"));
+        check(details.author === "真实公众号", "微信同样过滤 URL 形式的 article:author");
+      },
+    );
+  });
+
+  // X repost with trailing replies and image-only repost both resolve to the primary post.
+  withMounted(
+    `<main>
+      <article>
+        <article>
+          <a href="https://x.com/orig/status/111">Dec 4</a>
+          <div data-testid="tweetText">被转发的主帖正文</div>
+        </article>
+      </article>
+      <article>
+        <a href="https://x.com/reply/status/222">Dec 4</a>
+        <div data-testid="tweetText">下方回复不能干扰主帖</div>
+      </article>
+    </main>`,
+    () => {
+      const result = extractContent(document, new URL("https://x.com/reposter/status/999"));
+      check(
+        result?.dataset.contentKind === "tweet" &&
+          result.querySelector(".x-pdf-tweet-text")?.textContent === "被转发的主帖正文",
+        "带回复的 X 转发页仍提取主帖正文",
+      );
+    },
+  );
+
+  withMounted(
+    `<main>
+      <article>
+        <article>
+          <a href="https://x.com/orig/status/111">Dec 4</a>
+          <div data-testid="tweetPhoto"><img src="${PIXEL_DATA}" alt="转发图"></div>
+        </article>
+      </article>
+    </main>`,
+    () => {
+      const result = extractContent(document, new URL("https://x.com/reposter/status/999"));
+      check(
+        result?.dataset.contentKind === "tweet" &&
+          !!result.querySelector('figure img[alt="转发图"]'),
+        "纯图片 X 转发页仍可提取图片",
+      );
+    },
+  );
+
+  // A short stray sibling <section> must not trigger sectionGroup promotion.
+  withMounted(
+    `<main><div data-testid="twitterArticleReadView"><div>
+      <h1>单章长文</h1>
+      <section><p>甲章第一段足够长的正文内容。</p><p>甲章第二段足够长的正文内容。</p></section>
+      <section class="bio"><p>关注我</p></section>
+    </div></div></main>`,
+    () => {
+      const result = extractContent(document, xRegressionUrl);
+      check(
+        result?.textContent?.includes("甲章第一段") && !result.textContent?.includes("关注我"),
+        "X 长文兜底不会被同级短 section 块拉大范围",
+      );
+    },
+  );
+
   // 15. Image CDN allowlist check.
   check(
     imageMessageType("www.bilibili.com", "https://i0.hdslb.com/bfs/new_dyn/test.png") ===

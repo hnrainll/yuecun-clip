@@ -215,12 +215,25 @@ function readJsonLd(doc: Document): StructuredMetadata {
 
 function readStructuredMetadata(doc: Document): StructuredMetadata {
   const jsonLd = readJsonLd(doc);
+  const rawAuthor =
+    jsonLd.author || readMeta(doc, ["article:author", "og:article:author", "author"]);
   return {
     title: readMeta(doc, ["og:title"]) || jsonLd.title || readMeta(doc, ["twitter:title"]),
-    author: jsonLd.author || readMeta(doc, ["article:author", "og:article:author", "author"]),
+    author: rawAuthor && !/^https?:\/\//i.test(rawAuthor) ? rawAuthor : undefined,
     publishedAt:
       jsonLd.publishedAt || readMeta(doc, ["article:published_time", "og:article:published_time"]),
   };
+}
+
+function formatPublishedAt(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  // Format ISO-8601 timestamps into a readable local string; leave human-readable labels as-is.
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed)) {
+    const parsed = new Date(trimmed);
+    if (!Number.isNaN(parsed.getTime())) return parsed.toLocaleString();
+  }
+  return trimmed;
 }
 
 function cleanBilibiliTitle(value: string): string {
@@ -298,9 +311,7 @@ function resolveXDetails(
   const parsedOg = structured.title ? parseXTabTitle(structured.title) : {};
   const structuredTitle =
     parsedOg.title ?? (parsedOg.author ? undefined : cleanXTitle(structured.title || ""));
-  const structuredAuthor = /^https?:\/\//i.test(structured.author || "")
-    ? undefined
-    : structured.author;
+  const structuredAuthor = structured.author;
 
   // Tier 2: platform semantic selectors.
   const source = context.source ?? findSource(doc, url);
@@ -382,10 +393,24 @@ function findSource(doc: Document, url: Pick<PageUrl, "pathname">): HTMLElement 
     if (articles.length === 1) return articles[0]!;
 
     // A repost URL can wrap the original post without a permalink of its own.
-    // Only use the original when there is one outer thread item.
+    // Accept the sole outer thread item, or the leading repost wrapper when replies follow.
     const outerArticles = articles.filter((article) => !article.parentElement?.closest("article"));
-    if (outerArticles.length !== 1) return null;
-    return outerArticles[0]!.querySelector(SELECTORS.tweetBody)?.closest("article") ?? null;
+    const isRepostWrapper = (article: HTMLElement): boolean =>
+      !!article.querySelector("article") &&
+      !Array.from(article.querySelectorAll<HTMLAnchorElement>("a[href]")).some(
+        (link) => link.closest("article") === article && !!statusId(link),
+      );
+    const primaryOuter =
+      outerArticles.length === 1
+        ? outerArticles[0]!
+        : outerArticles[0] && isRepostWrapper(outerArticles[0])
+          ? outerArticles[0]
+          : null;
+    if (!primaryOuter) return null;
+    const primaryContent = primaryOuter.querySelector(
+      `${SELECTORS.tweetBody}, ${SELECTORS.tweetMedia}`,
+    );
+    return primaryContent?.closest<HTMLElement>("article") ?? null;
   }
   return (
     main.querySelector<HTMLElement>('[data-testid="article"]') ??
@@ -478,20 +503,24 @@ function findArticleProse(source: HTMLElement): HTMLElement | null {
   }
 
   // A long section can outscore its parent even when neighboring sections contain prose.
-  const section = best?.closest<HTMLElement>("section");
+  const section =
+    best?.tagName === "SECTION"
+      ? best
+      : best?.parentElement?.tagName === "SECTION"
+        ? best.parentElement
+        : null;
   const sectionGroup = section?.parentElement;
   if (
     sectionGroup &&
     sectionGroup !== source &&
     source.contains(sectionGroup) &&
-    Array.from(sectionGroup.children).some(
-      (sibling) =>
-        sibling instanceof HTMLElement &&
-        sibling !== section &&
-        sibling.tagName === "SECTION" &&
-        scores.has(sibling) &&
-        linkDensity(sibling) < 1,
-    )
+    Array.from(sectionGroup.children).some((sibling) => {
+      if (!(sibling instanceof HTMLElement) || sibling === section || sibling.tagName !== "SECTION")
+        return false;
+      const entry = scores.get(sibling);
+      if (!entry || linkDensity(sibling) >= 0.5) return false;
+      return entry.count >= 2 || (sibling.textContent || "").replace(/\s+/g, "").length >= 40;
+    })
   ) {
     return sectionGroup;
   }
@@ -623,7 +652,7 @@ const xAdapter: SiteAdapter = {
         title: details.title,
         author: details.author,
         publishedAt: details.publishedAt,
-        metaParts: [details.publishedAt],
+        metaParts: [formatPublishedAt(details.publishedAt)],
         cover: findArticleCover(source, prose),
         body: prose,
         sourceUrl: canonicalUrl(url),
