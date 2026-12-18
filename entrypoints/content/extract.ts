@@ -100,6 +100,11 @@ const bilibiliNormalizeOptions: ContentOptions = {
 
 const wechatNormalizeOptions: ContentOptions = {
   preferLazyImages: true,
+  shouldSkip(element) {
+    return element.matches(
+      "#js_image_content > .rich_media_title, #js_image_content > .rich_media_meta_list",
+    );
+  },
   classifyImage(image, url) {
     if (
       /\/(we-emoji|icon\/emotion|qqface|emoji)\//i.test(url) ||
@@ -107,7 +112,7 @@ const wechatNormalizeOptions: ContentOptions = {
       image.classList.contains("icon_emotion") ||
       image.hasAttribute("data-emoji")
     ) {
-      return "emoji";
+      return /^(?:image|图片)$/i.test(image.alt.trim()) ? "skip" : "emoji";
     }
     return "content";
   },
@@ -175,20 +180,23 @@ function readJsonLd(doc: Document): StructuredMetadata {
       return;
     }
     const record = node as Record<string, unknown>;
-    if (!result.title) {
-      for (const key of ["headline", "name"]) {
-        const candidate = record[key];
-        if (typeof candidate === "string" && candidate.trim()) {
-          result.title = candidate.trim();
-          break;
-        }
+    const types = Array.isArray(record["@type"]) ? record["@type"] : [record["@type"]];
+    const article = types.some(
+      (type) =>
+        typeof type === "string" &&
+        /^(?:https?:\/\/schema\.org\/)?(?:Article|NewsArticle|TechArticle|ScholarlyArticle|BlogPosting|SocialMediaPosting|DiscussionForumPosting)$/i.test(
+          type,
+        ),
+    );
+    const headline = typeof record.headline === "string" ? record.headline.trim() : "";
+    if (article || (record["@type"] === undefined && headline)) {
+      result.title ||= headline || (typeof record.name === "string" ? record.name.trim() : "");
+      if (!result.author) {
+        result.author = extractJsonLdAuthor(record.author);
       }
-    }
-    if (!result.author && record.author !== undefined) {
-      result.author = extractJsonLdAuthor(record.author);
-    }
-    if (!result.publishedAt && typeof record.datePublished === "string") {
-      result.publishedAt = record.datePublished.trim() || undefined;
+      if (!result.publishedAt && typeof record.datePublished === "string") {
+        result.publishedAt = record.datePublished.trim() || undefined;
+      }
     }
     if (record["@graph"] !== undefined) visit(record["@graph"]);
   };
@@ -284,13 +292,15 @@ function resolveXDetails(
     headingText?: string;
     tweetText?: HTMLElement | null;
   } = {},
-): { title: string; author: string } {
+): { title: string; author: string; publishedAt?: string } {
   // Tier 1: structured metadata (og:* / JSON-LD).
   const structured = readStructuredMetadata(doc);
   const parsedOg = structured.title ? parseXTabTitle(structured.title) : {};
   const structuredTitle =
     parsedOg.title ?? (parsedOg.author ? undefined : cleanXTitle(structured.title || ""));
-  const structuredAuthor = structured.author || parsedOg.author;
+  const structuredAuthor = /^https?:\/\//i.test(structured.author || "")
+    ? undefined
+    : structured.author;
 
   // Tier 2: platform semantic selectors.
   const source = context.source ?? findSource(doc, url);
@@ -310,7 +320,9 @@ function resolveXDetails(
 
   return {
     title: structuredTitle || semanticTitle || heading || parsedTab.title || cleanTab || "X 文章",
-    author: structuredAuthor || semanticAuthor || parsedTab.author || handle || "X",
+    author:
+      structuredAuthor || semanticAuthor || parsedOg.author || parsedTab.author || handle || "X",
+    publishedAt: structured.publishedAt,
   };
 }
 
@@ -361,13 +373,19 @@ function findSource(doc: Document, url: Pick<PageUrl, "pathname">): HTMLElement 
   const id = statusId(url);
   if (id) {
     const articles = Array.from(main.querySelectorAll<HTMLElement>("article"));
-    return (
-      articles.find((article) =>
-        Array.from(article.querySelectorAll<HTMLAnchorElement>("a[href]")).some(
-          (link) => link.pathname.match(STATUS_PATH)?.[1] === id,
-        ),
-      ) ?? (articles.length === 1 ? articles[0]! : null)
+    const exact = articles.find((article) =>
+      Array.from(article.querySelectorAll<HTMLAnchorElement>("a[href]")).some(
+        (link) => link.closest("article") === article && statusId(link) === id,
+      ),
     );
+    if (exact) return exact;
+    if (articles.length === 1) return articles[0]!;
+
+    // A repost URL can wrap the original post without a permalink of its own.
+    // Only use the original when there is one outer thread item.
+    const outerArticles = articles.filter((article) => !article.parentElement?.closest("article"));
+    if (outerArticles.length !== 1) return null;
+    return outerArticles[0]!.querySelector(SELECTORS.tweetBody)?.closest("article") ?? null;
   }
   return (
     main.querySelector<HTMLElement>('[data-testid="article"]') ??
@@ -441,16 +459,41 @@ function findArticleProse(source: HTMLElement): HTMLElement | null {
   }
   let best: HTMLElement | null = null;
   let bestScore = 0;
+  let bestCount = 0;
   let bestDepth = -1;
   for (const [container, entry] of scores) {
     if (entry.count < 2) continue;
     const finalScore = entry.score * (1 - linkDensity(container));
     if (finalScore <= 0) continue;
-    if (finalScore > bestScore || (finalScore === bestScore && entry.depth > bestDepth)) {
+    if (
+      finalScore > bestScore ||
+      (finalScore === bestScore &&
+        (entry.count > bestCount || (entry.count === bestCount && entry.depth > bestDepth)))
+    ) {
       best = container;
       bestScore = finalScore;
+      bestCount = entry.count;
       bestDepth = entry.depth;
     }
+  }
+
+  // A long section can outscore its parent even when neighboring sections contain prose.
+  const section = best?.closest<HTMLElement>("section");
+  const sectionGroup = section?.parentElement;
+  if (
+    sectionGroup &&
+    sectionGroup !== source &&
+    source.contains(sectionGroup) &&
+    Array.from(sectionGroup.children).some(
+      (sibling) =>
+        sibling instanceof HTMLElement &&
+        sibling !== section &&
+        sibling.tagName === "SECTION" &&
+        scores.has(sibling) &&
+        linkDensity(sibling) < 1,
+    )
+  ) {
+    return sectionGroup;
   }
   return best;
 }
@@ -579,11 +622,21 @@ const xAdapter: SiteAdapter = {
         kind: "article",
         title: details.title,
         author: details.author,
-        metaParts: [],
+        publishedAt: details.publishedAt,
+        metaParts: [details.publishedAt],
         cover: findArticleCover(source, prose),
         body: prose,
         sourceUrl: canonicalUrl(url),
-        normalizeOptions: { ...xNormalizeOptions, exclude: titleElement ?? undefined },
+        normalizeOptions: {
+          ...xNormalizeOptions,
+          exclude: titleElement ?? undefined,
+          shouldSkip(element) {
+            return (
+              !!xNormalizeOptions.shouldSkip?.(element) ||
+              (!articleBody && isExcludedProseNode(element, prose))
+            );
+          },
+        },
       };
     }
 
@@ -638,7 +691,7 @@ export function extractDocument(
 export function renderDocument(
   extracted: ExtractedDocument,
   doc: Document = document,
-): HTMLDivElement {
+): HTMLDivElement | null {
   const root = doc.createElement("div");
   root.dataset.contentKind = extracted.kind;
   const options = extracted.normalizeOptions;
@@ -671,20 +724,29 @@ export function renderDocument(
     root.append(meta);
   }
 
+  let hasReadingContent = false;
   if (extracted.body) {
     const prose = doc.createElement("div");
     prose.className = extracted.bodyClassName ?? "x-pdf-body";
     appendReadingContent(extracted.body, prose, options);
-    root.append(prose);
+    if (hasBodyContent(prose)) {
+      root.append(prose);
+      hasReadingContent = true;
+    }
   }
 
   if (extracted.media) {
     for (const sourceImage of extracted.media) {
       const figure = doc.createElement("figure");
       copyImage(figure, sourceImage, options);
-      if (figure.hasChildNodes()) root.append(figure);
+      if (hasBodyContent(figure)) {
+        root.append(figure);
+        hasReadingContent = true;
+      }
     }
   }
+
+  if (!hasReadingContent) return null;
 
   const footer = doc.createElement("p");
   footer.className = "x-pdf-source";

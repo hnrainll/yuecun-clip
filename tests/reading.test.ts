@@ -606,6 +606,9 @@ try {
     check(
       result?.dataset.contentKind === "tweet" &&
         result.querySelector(".x-pdf-tweet-text")?.textContent?.includes("After today’s flyby") &&
+        !result
+          .querySelector(".x-pdf-tweet-text")
+          ?.textContent?.includes("Europa Clipper is now") &&
         result.querySelector<HTMLAnchorElement>(".x-pdf-source a")?.href === realXRepostUrl.href,
       "真实 X 转发链接应提取主帖正文并保留转发地址",
     );
@@ -641,8 +644,9 @@ try {
   withMounted(
     `<main><div data-testid="twitterArticleReadView"><div>
       <h1>双章节长文</h1>
-      <section><p>甲章首段</p><p>甲章末段</p></section>
+      <section><p>甲章首段有较长的正文，用于复现长章节压过共同正文容器的情况。</p><p>甲章末段</p></section>
       <section><p>乙章首段</p><p>乙章末段</p></section>
+      <section class="comments"><p>评论不能进入正文</p></section>
     </div></div></main>`,
     () => {
       const result = extractContent(document, xRegressionUrl);
@@ -650,7 +654,8 @@ try {
         p.textContent?.trim(),
       );
       check(
-        paragraphs.join("|") === "甲章首段|甲章末段|乙章首段|乙章末段",
+        paragraphs.join("|") ===
+          "甲章首段有较长的正文，用于复现长章节压过共同正文容器的情况。|甲章末段|乙章首段|乙章末段",
         "X 长文兜底应保留两个正文同级章节",
       );
     },
@@ -661,6 +666,18 @@ try {
     () => {
       const result = extractContent(document, new URL("https://mp.weixin.qq.com/s/regression"));
       check(result === null, "微信正文完全隐藏时应拒绝生成空文档");
+    },
+  );
+
+  withMounted(
+    `<main><article><div data-testid="tweetPhoto"><img src="${PIXEL_DATA}" alt="正文图片"></div></article></main>`,
+    () => {
+      const result = extractContent(document, new URL("https://x.com/tester/status/123"));
+      check(
+        result?.dataset.contentKind === "tweet" &&
+          !!result.querySelector('figure img[alt="正文图片"]'),
+        "只有图片的 X 推文仍可导出",
+      );
     },
   );
 
