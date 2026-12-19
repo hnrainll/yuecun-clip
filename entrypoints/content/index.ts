@@ -1,32 +1,21 @@
-import {
-  createLongPageStyle,
-  createPrintRoot,
-  isSupportedPage,
-  loadPrintImages,
-  PRINT_CSS,
-} from "./print";
-import { createStandaloneHtml, downloadHtml } from "./html";
-import { isBilibiliPage, isWechatPage } from "./extract";
+import { MESSAGE_FETCH_IMAGE } from "../../core/assets";
+import { PRINT_CSS, resetPrintSession } from "../../exporters/pdf";
+import { getExporter } from "../../exporters/registry";
+import { MESSAGE_EXPORT, type ExporterId } from "../../exporters/types";
+import { ALL_CONTENT_MATCHES, findSiteMetaByHost } from "../../sites/meta";
+import { extractReadingDocument, isSupportedPage } from "../../sites/registry";
 
 export default defineContentScript({
-  matches: [
-    "*://twitter.com/*",
-    "*://*.twitter.com/*",
-    "*://x.com/*",
-    "*://*.x.com/*",
-    "https://mp.weixin.qq.com/*",
-    "https://www.bilibili.com/*",
-  ],
+  matches: ALL_CONTENT_MATCHES,
   main() {
     const STYLE_ID = "x-pdf-print-style";
     const HTML_BUTTON_ID = "x-pdf-html-fab";
-    const MESSAGE_SAVE_PAGE = "x-pdf:save-page";
-    const MESSAGE_SAVE_HTML = "x-pdf:save-html";
+    const fabBottom = findSiteMetaByHost(location.hostname)?.fabBottomPx ?? 150;
     const buttonCss = `
       #${HTML_BUTTON_ID} {
         position: fixed;
         right: 23px;
-        bottom: ${isWechatPage() || isBilibiliPage() ? "32px" : "150px"};
+        bottom: ${fabBottom}px;
         z-index: 99999;
         display: grid;
         place-items: center;
@@ -55,8 +44,6 @@ export default defineContentScript({
     document.head.append(style);
 
     let htmlButton: HTMLButtonElement | null = null;
-    let printRoot: HTMLDivElement | null = null;
-    let longStyle: HTMLStyleElement | null = null;
     let htmlSaving = false;
     let notice: HTMLDivElement | null = null;
 
@@ -65,7 +52,7 @@ export default defineContentScript({
       notice = document.createElement("div");
       notice.setAttribute("role", "alert");
       notice.textContent = message;
-      notice.style.cssText = `position:fixed;right:24px;bottom:${isWechatPage() || isBilibiliPage() ? 92 : 210}px;max-width:320px;padding:14px 18px;background:#fff;color:#b42318;border:1px solid #fda29b;border-radius:12px;box-shadow:0 2px 10px #0002;z-index:100000;font:14px/1.6 sans-serif`;
+      notice.style.cssText = `position:fixed;right:24px;bottom:${fabBottom + 60}px;max-width:320px;padding:14px 18px;background:#fff;color:#b42318;border:1px solid #fda29b;border-radius:12px;box-shadow:0 2px 10px #0002;z-index:100000;font:14px/1.6 sans-serif`;
       document.body.append(notice);
       const current = notice;
       window.setTimeout(() => current.remove(), 12000);
@@ -79,71 +66,63 @@ export default defineContentScript({
       htmlButton.disabled = state === "loading";
     }
 
-    function reset(): void {
-      printRoot?.remove();
-      printRoot = null;
-      longStyle?.remove();
-      longStyle = null;
-    }
+    const proxyFetch = (url: string) =>
+      browser.runtime.sendMessage({ type: MESSAGE_FETCH_IMAGE, url });
 
-    async function saveHtml(): Promise<boolean> {
-      if (htmlSaving || !isSupportedPage()) return false;
-      htmlSaving = true;
-      notice?.remove();
-      setHtmlStatus("正在读取正文…", "loading");
-      try {
-        let root = createPrintRoot();
-        for (let attempt = 0; !root && attempt < 10; attempt++) {
-          await new Promise((resolve) => window.setTimeout(resolve, 500));
-          root = createPrintRoot();
+    async function runExport(exporterId: ExporterId): Promise<boolean> {
+      const exporter = getExporter(exporterId);
+      if (!exporter || !isSupportedPage()) return false;
+
+      if (exporter.id === "html") {
+        if (htmlSaving) return false;
+        htmlSaving = true;
+        notice?.remove();
+        setHtmlStatus("正在读取正文…", "loading");
+        try {
+          let reading = extractReadingDocument();
+          for (let attempt = 0; !reading && attempt < 10; attempt++) {
+            await new Promise((resolve) => window.setTimeout(resolve, 500));
+            reading = extractReadingDocument();
+          }
+          if (!reading) {
+            throw new Error(
+              "未识别到完整正文，请等待文章加载完成后重试；若仍失败，请保留当前页面以便检查。",
+            );
+          }
+          const ok = await exporter.export(reading, {
+            doc: document,
+            pageHostname: location.hostname,
+            proxyFetch,
+            onProgress: (label) => setHtmlStatus(label, "loading"),
+          });
+          if (ok) setHtmlStatus("已开始下载 HTML");
+          return ok;
+        } catch (error) {
+          console.error("[x-pdf] HTML 导出失败", error);
+          setHtmlStatus("HTML 导出失败", "error");
+          showError(error instanceof Error ? error.message : "HTML 导出失败，请重试");
+          return false;
+        } finally {
+          htmlSaving = false;
+          window.setTimeout(() => {
+            setHtmlStatus("保存单个 HTML");
+          }, 3000);
         }
-        if (!root)
-          throw new Error(
-            "未识别到完整正文，请等待文章加载完成后重试；若仍失败，请保留当前页面以便检查。",
-          );
-        setHtmlStatus("正在嵌入图片…", "loading");
-        const file = await createStandaloneHtml(root);
-        downloadHtml(file.html, file.filename);
-        setHtmlStatus("已开始下载 HTML");
-        return true;
-      } catch (error) {
-        console.error("[x-pdf] HTML 导出失败", error);
-        setHtmlStatus("HTML 导出失败", "error");
-        showError(error instanceof Error ? error.message : "HTML 导出失败，请重试");
-        return false;
-      } finally {
-        htmlSaving = false;
-        window.setTimeout(() => {
-          setHtmlStatus("保存单个 HTML");
-        }, 3000);
       }
+
+      const reading = extractReadingDocument();
+      if (!reading) {
+        console.warn("[x-pdf] 未找到可导出的正文");
+        return false;
+      }
+      return exporter.export(reading, {
+        doc: document,
+        pageHostname: location.hostname,
+        proxyFetch,
+      });
     }
 
-    async function printPage(mode: "paper" | "long" = "paper"): Promise<boolean> {
-      if (printRoot || !isSupportedPage()) return false;
-      const root = createPrintRoot();
-      if (!root) {
-        console.warn("[x-pdf] 未找到可打印的正文");
-        return false;
-      }
-      printRoot = root;
-      document.body.append(root);
-      try {
-        await loadPrintImages(root);
-        if (mode === "long") {
-          longStyle = createLongPageStyle(root);
-          document.head.append(longStyle);
-        }
-        window.print();
-        return true;
-      } catch (error) {
-        console.error("[x-pdf] 打印失败", error);
-        reset();
-        return false;
-      }
-    }
-
-    window.addEventListener("afterprint", reset);
+    window.addEventListener("afterprint", resetPrintSession);
 
     function sync(): void {
       if (isSupportedPage()) {
@@ -155,7 +134,7 @@ export default defineContentScript({
           '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3"/></svg>';
         setHtmlStatus("保存单个 HTML");
         htmlButton.addEventListener("click", () => {
-          void saveHtml();
+          void runExport("html");
         });
         document.body.append(htmlButton);
       } else if (htmlButton) {
@@ -170,20 +149,20 @@ export default defineContentScript({
     const observer = new MutationObserver(() => {
       if (lastUrl === location.href) return;
       lastUrl = location.href;
-      reset();
+      resetPrintSession();
       sync();
     });
     observer.observe(document.documentElement, { childList: true, subtree: true });
     window.addEventListener("popstate", () => {
       lastUrl = location.href;
-      reset();
+      resetPrintSession();
       sync();
     });
 
     browser.runtime.onMessage.addListener((message) => {
-      if (message?.type === MESSAGE_SAVE_PAGE)
-        return printPage(message.mode === "long" ? "long" : "paper");
-      if (message?.type === MESSAGE_SAVE_HTML) return saveHtml();
+      if (message?.type === MESSAGE_EXPORT && typeof message.exporterId === "string") {
+        return runExport(message.exporterId as ExporterId);
+      }
     });
   },
 });

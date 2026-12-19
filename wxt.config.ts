@@ -1,4 +1,5 @@
 import { defineConfig } from "wxt";
+import { ALL_HOST_PERMISSIONS } from "./sites/meta";
 
 export default defineConfig({
   zip: {
@@ -11,11 +12,7 @@ export default defineConfig({
     description:
       "收藏好文章，留待慢慢读。支持 X/Twitter、微信公众号与 B 站文章，统一阅读排版，保存为离线 HTML 或 PDF。",
     permissions: ["activeTab"],
-    host_permissions: [
-      "https://mmbiz.qpic.cn/*",
-      "https://mmbiz.qlogo.cn/*",
-      "https://*.hdslb.com/*",
-    ],
+    host_permissions: ALL_HOST_PERMISSIONS,
     icons: {
       "16": "assets/article-saver-16.png",
       "32": "assets/article-saver-32.png",

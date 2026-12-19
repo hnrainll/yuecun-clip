@@ -1,4 +1,16 @@
-// A detached semantic DOM is the intermediate document. No site selectors or layout CSS here.
+import type {
+  AssetRef,
+  Block,
+  FigureBlock,
+  InlineMark,
+  InlineNode,
+  ListItem,
+  TableCell,
+  TableRow,
+  TableSection,
+} from "./ir";
+
+// Site-agnostic semantic normalizer: live DOM -> sanitized semantic DOM -> pure Block AST.
 export type ImageKind = "content" | "emoji" | "skip";
 
 export interface ContentOptions {
@@ -7,6 +19,29 @@ export interface ContentOptions {
   exclude?: HTMLElement;
   shouldSkip?: (element: HTMLElement) => boolean;
   classifyImage?: (image: HTMLImageElement, url: string) => ImageKind;
+}
+
+export interface AssetCollector {
+  register(url: string, alt: string): AssetRef;
+  list(): AssetRef[];
+}
+
+export function createAssetCollector(): AssetCollector {
+  const byUrl = new Map<string, AssetRef>();
+  const ordered: AssetRef[] = [];
+  return {
+    register(url, alt) {
+      const existing = byUrl.get(url);
+      if (existing) return existing;
+      const ref: AssetRef = { id: `asset-${ordered.length + 1}`, url, alt };
+      byUrl.set(url, ref);
+      ordered.push(ref);
+      return ref;
+    },
+    list() {
+      return [...ordered];
+    },
+  };
 }
 
 interface InheritedStyle {
@@ -35,6 +70,18 @@ const SKIP_TAGS = new Set([
 const INLINE_TAGS = new Set([
   "A",
   "BR",
+  "STRONG",
+  "B",
+  "EM",
+  "I",
+  "CODE",
+  "SUP",
+  "SUB",
+  "S",
+  "DEL",
+  "U",
+]);
+const INLINE_MARK_TAGS = new Set<string>([
   "STRONG",
   "B",
   "EM",
@@ -107,6 +154,26 @@ export function appendImage(
   image.loading = "eager";
   image.decoding = "sync";
   parent.append(image);
+}
+
+export function normalizeImageToFigure(
+  source: HTMLImageElement,
+  options: ContentOptions = {},
+  assets: AssetCollector = createAssetCollector(),
+): FigureBlock | null {
+  const url = imageUrl(source, options);
+  if (!url) return null;
+  const kind = options.classifyImage?.(source, url) ?? "content";
+  if (kind === "skip") return null;
+  if (kind === "emoji") {
+    return source.alt ? { type: "figure", content: [{ type: "text", text: source.alt }] } : null;
+  }
+  const alt = source.alt || "";
+  const ref = assets.register(url, alt);
+  return {
+    type: "figure",
+    content: [{ type: "image", assetId: ref.id, url: ref.url, alt }],
+  };
 }
 
 function hasContent(element: HTMLElement): boolean {
@@ -371,11 +438,7 @@ function normalizeBlock(block: HTMLElement): void {
   }
 }
 
-export function appendReadingContent(
-  source: Node,
-  parent: HTMLElement,
-  options: ContentOptions = {},
-): void {
+function normalizeToContainer(source: Node, options: ContentOptions = {}): HTMLDivElement {
   const headings = source instanceof HTMLElement ? [source, ...source.querySelectorAll("h1")] : [];
   const headingOffset = headings.some(
     (element) => element !== options.exclude && element.tagName === "H1",
@@ -390,5 +453,217 @@ export function appendReadingContent(
   const content = document.createElement("div");
   copyNode(source, content, options, headingOffset, initialStyle);
   normalizeFlow(content);
+  return content;
+}
+
+function domChildrenToInlines(parent: Node, assets: AssetCollector): InlineNode[] {
+  const result: InlineNode[] = [];
+  for (const child of Array.from(parent.childNodes)) {
+    if (child.nodeType === Node.TEXT_NODE) {
+      const text = child.textContent || "";
+      if (text) result.push({ type: "text", text });
+      continue;
+    }
+    if (!(child instanceof HTMLElement)) continue;
+    if (child.tagName === "BR") {
+      result.push({ type: "break" });
+      continue;
+    }
+    if (child instanceof HTMLImageElement) {
+      const url = child.getAttribute("src") || "";
+      if (!url) continue;
+      const alt = child.alt || "";
+      const ref = assets.register(url, alt);
+      result.push({ type: "image", assetId: ref.id, url: ref.url, alt });
+      continue;
+    }
+    if (child.tagName === "A") {
+      const href = child.getAttribute("href") || undefined;
+      const children = domChildrenToInlines(child, assets);
+      if (children.length > 0) result.push({ type: "link", href, children });
+      continue;
+    }
+    if (INLINE_MARK_TAGS.has(child.tagName)) {
+      const children = domChildrenToInlines(child, assets);
+      if (children.length > 0) {
+        result.push({
+          type: "mark",
+          mark: child.tagName.toLowerCase() as InlineMark,
+          children,
+        });
+      }
+      continue;
+    }
+    result.push(...domChildrenToInlines(child, assets));
+  }
+  return result;
+}
+
+function domRowsToTableRows(parent: Element, assets: AssetCollector): TableRow[] {
+  const rows: TableRow[] = [];
+  for (const child of Array.from(parent.children)) {
+    if (!(child instanceof HTMLElement) || child.tagName !== "TR") continue;
+    const cells: TableCell[] = [];
+    for (const cellEl of Array.from(child.children)) {
+      if (!(cellEl instanceof HTMLElement) || !["TD", "TH"].includes(cellEl.tagName)) continue;
+      const colspan = Number(cellEl.getAttribute("colspan")) || undefined;
+      const rowspan = Number(cellEl.getAttribute("rowspan")) || undefined;
+      cells.push({
+        header: cellEl.tagName === "TH",
+        colspan,
+        rowspan,
+        blocks: domContainerToBlocks(cellEl, assets),
+      });
+    }
+    if (cells.length > 0) rows.push({ cells });
+  }
+  return rows;
+}
+
+function domTableToBlock(table: HTMLElement, assets: AssetCollector): Block | null {
+  const sections: TableSection[] = [];
+  const looseRows: TableRow[] = [];
+  const flushLoose = () => {
+    if (looseRows.length > 0) {
+      sections.push({ kind: "tbody", rows: looseRows.splice(0) });
+    }
+  };
+  for (const child of Array.from(table.children)) {
+    if (!(child instanceof HTMLElement)) continue;
+    if (child.tagName === "THEAD" || child.tagName === "TBODY" || child.tagName === "TFOOT") {
+      flushLoose();
+      const rows = domRowsToTableRows(child, assets);
+      if (rows.length > 0) {
+        sections.push({ kind: child.tagName.toLowerCase() as TableSection["kind"], rows });
+      }
+    } else if (child.tagName === "TR") {
+      const parsed = domRowsToTableRows(table, assets);
+      if (parsed.length > 0) {
+        sections.push({ kind: "tbody", rows: parsed });
+      }
+      break;
+    }
+  }
+  flushLoose();
+  return sections.length > 0 ? { type: "table", sections } : null;
+}
+
+function domFigureToBlock(figure: HTMLElement, assets: AssetCollector): FigureBlock | null {
+  const content: InlineNode[] = [];
+  const caption: Block[] = [];
+  for (const child of Array.from(figure.childNodes)) {
+    if (child instanceof HTMLElement && child.tagName === "FIGCAPTION") {
+      caption.push(...domContainerToBlocks(child, assets));
+    } else if (
+      child instanceof HTMLElement &&
+      (child.tagName === "FIGURE" || child.tagName === "P")
+    ) {
+      content.push(...domChildrenToInlines(child, assets));
+    } else if (child.nodeType === Node.TEXT_NODE) {
+      const text = child.textContent || "";
+      if (text) content.push({ type: "text", text });
+    } else if (child instanceof HTMLElement) {
+      const wrapper = document.createElement("div");
+      wrapper.append(child.cloneNode(true));
+      content.push(...domChildrenToInlines(wrapper, assets));
+    }
+  }
+  if (content.length === 0 && caption.length === 0) return null;
+  return caption.length > 0 ? { type: "figure", content, caption } : { type: "figure", content };
+}
+
+function domListToBlock(list: HTMLElement, assets: AssetCollector): Block | null {
+  const ordered = list.tagName === "OL";
+  const startAttr = ordered ? list.getAttribute("start") : null;
+  const start = startAttr !== null ? Number(startAttr) : undefined;
+  const items: ListItem[] = [];
+  for (const child of Array.from(list.children)) {
+    if (!(child instanceof HTMLElement) || child.tagName !== "LI") continue;
+    const blocks = domContainerToBlocks(child, assets);
+    if (blocks.length > 0) items.push({ blocks });
+  }
+  if (items.length === 0) return null;
+  return start !== undefined && Number.isFinite(start)
+    ? { type: "list", ordered, start, items }
+    : { type: "list", ordered, items };
+}
+
+function domContainerToBlocks(container: HTMLElement, assets: AssetCollector): Block[] {
+  const blocks: Block[] = [];
+  for (const child of Array.from(container.children)) {
+    if (!(child instanceof HTMLElement)) continue;
+    if (child.tagName === "P") {
+      const children = domChildrenToInlines(child, assets);
+      if (children.length > 0) blocks.push({ type: "paragraph", children });
+      continue;
+    }
+    const headingMatch = child.tagName.match(/^H([1-6])$/);
+    if (headingMatch) {
+      const children = domChildrenToInlines(child, assets);
+      if (children.length > 0) {
+        blocks.push({
+          type: "heading",
+          level: Number(headingMatch[1]) as 1 | 2 | 3 | 4 | 5 | 6,
+          children,
+        });
+      }
+      continue;
+    }
+    if (child.tagName === "UL" || child.tagName === "OL") {
+      const list = domListToBlock(child, assets);
+      if (list) blocks.push(list);
+      continue;
+    }
+    if (child.tagName === "BLOCKQUOTE") {
+      const inner = domContainerToBlocks(child, assets);
+      if (inner.length > 0) blocks.push({ type: "blockquote", blocks: inner });
+      continue;
+    }
+    if (child.tagName === "PRE") {
+      const text = child.textContent || "";
+      if (text) blocks.push({ type: "code", text });
+      continue;
+    }
+    if (child.tagName === "FIGURE") {
+      const figure = domFigureToBlock(child, assets);
+      if (figure) blocks.push(figure);
+      continue;
+    }
+    if (child.tagName === "HR") {
+      blocks.push({ type: "divider" });
+      continue;
+    }
+    if (child.tagName === "TABLE") {
+      const table = domTableToBlock(child, assets);
+      if (table) blocks.push(table);
+      continue;
+    }
+    if (child.tagName === "A") {
+      const href = child.getAttribute("href") || undefined;
+      const inner = domContainerToBlocks(child, assets);
+      if (inner.length > 0) blocks.push({ type: "link-block", href, blocks: inner });
+      continue;
+    }
+    blocks.push(...domContainerToBlocks(child, assets));
+  }
+  return blocks;
+}
+
+export function normalizeToBlocks(
+  source: Node,
+  options: ContentOptions = {},
+  assets: AssetCollector = createAssetCollector(),
+): { blocks: Block[]; assets: AssetRef[] } {
+  const container = normalizeToContainer(source, options);
+  const blocks = domContainerToBlocks(container, assets);
+  return { blocks, assets: assets.list() };
+}
+
+export function appendReadingContent(
+  source: Node,
+  parent: HTMLElement,
+  options: ContentOptions = {},
+): void {
+  const content = normalizeToContainer(source, options);
   parent.append(...content.childNodes);
 }

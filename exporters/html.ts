@@ -1,5 +1,8 @@
+import { resolveAssetsAsDataUrls, type ProxyImageFetcher } from "../core/assets";
+import type { ReadingDocument } from "../core/ir";
+import { renderDocumentToDom } from "./dom-render";
+import type { DocumentExporter } from "./types";
 import { readingCss } from "./typography";
-import { imageMessageType } from "../../utils/image-source";
 
 const HTML_CSS = `
   :root { color-scheme: light dark; }
@@ -69,73 +72,29 @@ function fileName(title: string, author: string): string {
   return `${safeTitle}-${safeAuthor}-${random}.html`;
 }
 
-function prepareHtmlContent(root: HTMLElement): void {
-  if (root.dataset.contentKind === "tweet") {
-    root.querySelector("h1")?.remove();
-    root.querySelector(".x-pdf-meta")?.remove();
-    delete root.dataset.contentKind;
-  }
-}
-
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error("图片编码失败"));
-    reader.readAsDataURL(blob);
-  });
-}
-
-async function embedImage(url: string): Promise<string> {
-  if (url.startsWith("data:")) return url;
-  const messageType = imageMessageType(location.hostname, url);
-  if (messageType) {
-    // The extension worker can fetch CDN images without page CORS restrictions.
-    const result = await browser.runtime.sendMessage({ type: messageType, url });
-    if (!result?.dataUrl) throw new Error(result?.error || "图片下载失败");
-    return result.dataUrl;
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20000);
-  try {
-    const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const blob = await response.blob();
-    if (!blob.type.startsWith("image/")) throw new Error("响应不是图片");
-    return await blobToDataUrl(blob);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 export async function createStandaloneHtml(
-  root: HTMLElement,
+  reading: ReadingDocument,
+  options: {
+    doc?: Document;
+    pageHostname?: string;
+    proxyFetch?: ProxyImageFetcher;
+  } = {},
 ): Promise<{ html: string; filename: string }> {
-  const images = Array.from(root.querySelectorAll<HTMLImageElement>("img"));
-  const urls = [...new Set(images.map((image) => image.src))];
-  const embedded = new Map(
-    await Promise.all(
-      urls.map(async (url) => {
-        try {
-          return [url, await embedImage(url)] as const;
-        } catch (error) {
-          throw new Error(`图片无法嵌入：${url}`, { cause: error });
-        }
-      }),
-    ),
+  const pageHostname = options.pageHostname ?? location.hostname;
+  const assetUrlMap = await resolveAssetsAsDataUrls(
+    reading.assets,
+    pageHostname,
+    options.proxyFetch,
   );
-  for (const image of images) {
-    image.src = embedded.get(image.src)!;
-    image.removeAttribute("loading");
-    image.removeAttribute("decoding");
-  }
-  const title = root.dataset.documentTitle || "X 文章";
-  const author = root.dataset.documentAuthor || "X";
-  delete root.dataset.documentTitle;
-  delete root.dataset.documentAuthor;
-  prepareHtmlContent(root);
-  root.removeAttribute("id");
+  const root = renderDocumentToDom(reading, {
+    doc: options.doc,
+    includePostHeader: false,
+    assetUrlMap,
+    omitImageLoadHints: true,
+  });
   root.className = "article";
+  const title = reading.title || "X 文章";
+  const author = reading.author || "X";
   const html = `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -150,13 +109,28 @@ export async function createStandaloneHtml(
   return { html, filename: fileName(title, author) };
 }
 
-export function downloadHtml(html: string, filename: string): void {
+export function downloadHtml(html: string, filename: string, doc: Document = document): void {
   const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
-  const anchor = document.createElement("a");
+  const anchor = doc.createElement("a");
   anchor.href = url;
   anchor.download = filename;
-  document.body.append(anchor);
+  doc.body.append(anchor);
   anchor.click();
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
+
+export const htmlExporter: DocumentExporter = {
+  id: "html",
+  label: "保存单个 HTML",
+  async export(reading, ctx) {
+    ctx.onProgress?.("正在嵌入图片…");
+    const file = await createStandaloneHtml(reading, {
+      doc: ctx.doc,
+      pageHostname: ctx.pageHostname,
+      proxyFetch: ctx.proxyFetch,
+    });
+    downloadHtml(file.html, file.filename, ctx.doc);
+    return true;
+  },
+};

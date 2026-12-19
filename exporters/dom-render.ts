@@ -1,0 +1,190 @@
+import type { Block, InlineNode, ReadingDocument } from "../core/ir";
+
+export interface DomRenderOptions {
+  doc?: Document;
+  includePostHeader?: boolean;
+  assetUrlMap?: ReadonlyMap<string, string>;
+  omitImageLoadHints?: boolean;
+}
+
+function renderInlines(
+  nodes: readonly InlineNode[],
+  doc: Document,
+  options: DomRenderOptions,
+): DocumentFragment {
+  const fragment = doc.createDocumentFragment();
+  for (const node of nodes) {
+    switch (node.type) {
+      case "text":
+        fragment.append(doc.createTextNode(node.text));
+        break;
+      case "break":
+        fragment.append(doc.createElement("br"));
+        break;
+      case "image": {
+        const image = doc.createElement("img");
+        image.src = options.assetUrlMap?.get(node.url) ?? node.url;
+        image.alt = node.alt;
+        if (!options.omitImageLoadHints) {
+          image.loading = "eager";
+          image.decoding = "sync";
+        }
+        fragment.append(image);
+        break;
+      }
+      case "link": {
+        const anchor = doc.createElement("a");
+        if (node.href) anchor.href = node.href;
+        anchor.append(renderInlines(node.children, doc, options));
+        fragment.append(anchor);
+        break;
+      }
+      case "mark": {
+        const element = doc.createElement(node.mark);
+        element.append(renderInlines(node.children, doc, options));
+        fragment.append(element);
+        break;
+      }
+    }
+  }
+  return fragment;
+}
+
+function renderBlock(block: Block, doc: Document, options: DomRenderOptions): HTMLElement {
+  switch (block.type) {
+    case "paragraph": {
+      const p = doc.createElement("p");
+      p.append(renderInlines(block.children, doc, options));
+      return p;
+    }
+    case "heading": {
+      const h = doc.createElement(`h${block.level}`);
+      h.append(renderInlines(block.children, doc, options));
+      return h;
+    }
+    case "list": {
+      const list = doc.createElement(block.ordered ? "ol" : "ul");
+      if (block.ordered && block.start !== undefined) {
+        list.setAttribute("start", String(block.start));
+      }
+      for (const item of block.items) {
+        const li = doc.createElement("li");
+        li.append(renderBlocksToFragment(item.blocks, doc, options));
+        list.append(li);
+      }
+      return list;
+    }
+    case "blockquote": {
+      const quote = doc.createElement("blockquote");
+      quote.append(renderBlocksToFragment(block.blocks, doc, options));
+      return quote;
+    }
+    case "code": {
+      const pre = doc.createElement("pre");
+      const code = doc.createElement("code");
+      code.textContent = block.text;
+      pre.append(code);
+      return pre;
+    }
+    case "figure": {
+      const figure = doc.createElement("figure");
+      figure.append(renderInlines(block.content, doc, options));
+      if (block.caption && block.caption.length > 0) {
+        const caption = doc.createElement("figcaption");
+        caption.append(renderBlocksToFragment(block.caption, doc, options));
+        figure.append(caption);
+      }
+      return figure;
+    }
+    case "divider":
+      return doc.createElement("hr");
+    case "table": {
+      const table = doc.createElement("table");
+      for (const section of block.sections) {
+        const sectionEl = doc.createElement(section.kind);
+        for (const row of section.rows) {
+          const tr = doc.createElement("tr");
+          for (const cell of row.cells) {
+            const cellEl = doc.createElement(cell.header ? "th" : "td");
+            if (cell.colspan && cell.colspan > 0) {
+              cellEl.setAttribute("colspan", String(cell.colspan));
+            }
+            if (cell.rowspan && cell.rowspan > 0) {
+              cellEl.setAttribute("rowspan", String(cell.rowspan));
+            }
+            cellEl.append(renderBlocksToFragment(cell.blocks, doc, options));
+            tr.append(cellEl);
+          }
+          sectionEl.append(tr);
+        }
+        table.append(sectionEl);
+      }
+      return table;
+    }
+    case "link-block": {
+      const anchor = doc.createElement("a");
+      if (block.href) anchor.href = block.href;
+      anchor.append(renderBlocksToFragment(block.blocks, doc, options));
+      return anchor;
+    }
+  }
+}
+
+export function renderBlocksToFragment(
+  blocks: readonly Block[],
+  doc: Document = document,
+  options: DomRenderOptions = {},
+): DocumentFragment {
+  const fragment = doc.createDocumentFragment();
+  for (const block of blocks) {
+    fragment.append(renderBlock(block, doc, options));
+  }
+  return fragment;
+}
+
+export function renderDocumentToDom(
+  reading: ReadingDocument,
+  options: DomRenderOptions = {},
+): HTMLDivElement {
+  const doc = options.doc ?? document;
+  const includePostHeader = options.includePostHeader ?? true;
+  const root = doc.createElement("div");
+
+  if (reading.cover.length > 0) {
+    root.append(renderBlocksToFragment(reading.cover, doc, options));
+  }
+
+  if (reading.kind !== "post" || includePostHeader) {
+    const heading = doc.createElement("h1");
+    heading.textContent = reading.heading ?? reading.title;
+    root.append(heading);
+
+    if (reading.meta.length > 0) {
+      const meta = doc.createElement("p");
+      meta.className = "x-pdf-meta";
+      meta.textContent = reading.meta.join(" · ");
+      root.append(meta);
+    }
+  }
+
+  if (reading.blocks.length > 0) {
+    const prose = doc.createElement("div");
+    prose.className = reading.preserveWhitespace ? "x-pdf-tweet-text" : "x-pdf-body";
+    prose.append(renderBlocksToFragment(reading.blocks, doc, options));
+    root.append(prose);
+  }
+
+  if (reading.media.length > 0) {
+    root.append(renderBlocksToFragment(reading.media, doc, options));
+  }
+
+  const footer = doc.createElement("p");
+  footer.className = "x-pdf-source";
+  const link = doc.createElement("a");
+  link.href = reading.sourceUrl;
+  link.textContent = reading.sourceUrl;
+  footer.append("查看原文：", link);
+  root.append(footer);
+
+  return root;
+}

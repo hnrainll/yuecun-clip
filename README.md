@@ -74,17 +74,13 @@ pnpm test:reading   # 启动浏览器回归检查页面的开发服务器
 ## 目录结构
 
 ```
-entrypoints/content/index.ts   # 内容脚本：正页/文章页注入按钮 + 打印样式
-entrypoints/content/extract.ts # X / 微信 / B 站页面结构适配、正文提取与元信息
-entrypoints/content/normalize.ts # 通用正文语义化，清理容器、源样式与多余留白
-entrypoints/content/typography.ts # HTML / PDF 共用阅读排版
-entrypoints/background.ts      # 微信 / B 站图片跨域下载
-entrypoints/content/print.ts   # PDF 排版
-entrypoints/content/html.ts    # 离线 HTML 样式、图片嵌入与下载
-entrypoints/popup/             # 弹出窗口
-public/assets/                # 插件运行所需图标
-docs/                         # 隐私政策与公开说明页面
-wxt.config.ts                  # WXT / manifest 配置
+core/                 # 纯数据 IR (ReadingDocument)、元数据回退、通用语义化、正文打分与资产代理
+sites/                # 站点纯配置清单 (meta.ts) 与 X / 微信 / B 站独立适配器
+exporters/            # 导出器注册表、AST→DOM 渲染、阅读排版、离线 HTML 与 PDF 导出
+entrypoints/          # WXT 扩展入口（content UI 壳子、通用后台图片代理、popup）
+public/assets/        # 插件运行所需图标
+docs/                 # 隐私政策与公开说明页面
+wxt.config.ts         # WXT / manifest 配置（从 sites/meta.ts 派生权限）
 ```
 
 ## 范围说明（当前版本）

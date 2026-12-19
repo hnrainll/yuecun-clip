@@ -1,10 +1,12 @@
+import type { ReadingDocument } from "../core/ir";
+import { renderDocumentToDom } from "./dom-render";
+import type { DocumentExporter, ExportContext } from "./types";
 import { readingCss } from "./typography";
-import { extractContent } from "./extract";
-export { isSupportedPage } from "./extract";
 
 const PRINT_ROOT_ID = "x-pdf-print-root";
 const LONG_PAGE_WIDTH_MM = 160;
 const LONG_PAGE_MAX_HEIGHT_MM = 4800;
+
 export const PRINT_CSS = `
   ${readingCss(`#${PRINT_ROOT_ID}`)}
   #${PRINT_ROOT_ID} { display: none; background: #fff; --reader-font-size: 12pt; }
@@ -38,12 +40,22 @@ export const PRINT_CSS = `
   }
 `;
 
-export function createLongPageStyle(root: HTMLElement): HTMLStyleElement {
+let activePrintRoot: HTMLDivElement | null = null;
+let activeLongStyle: HTMLStyleElement | null = null;
+
+export function resetPrintSession(): void {
+  activePrintRoot?.remove();
+  activePrintRoot = null;
+  activeLongStyle?.remove();
+  activeLongStyle = null;
+}
+
+export function createLongPageStyle(root: HTMLElement, doc: Document = document): HTMLStyleElement {
   root.classList.add("x-pdf-measuring");
   const heightPx = root.getBoundingClientRect().height;
   root.classList.remove("x-pdf-measuring");
   const heightMm = Math.min(LONG_PAGE_MAX_HEIGHT_MM, Math.ceil((heightPx * 25.4) / 96) + 4);
-  const style = document.createElement("style");
+  const style = doc.createElement("style");
   style.textContent = `
     @page { size: ${LONG_PAGE_WIDTH_MM}mm ${heightMm}mm; margin: 0; }
     @media print {
@@ -56,12 +68,6 @@ export function createLongPageStyle(root: HTMLElement): HTMLStyleElement {
     }
   `;
   return style;
-}
-
-export function createPrintRoot(): HTMLDivElement | null {
-  const root = extractContent();
-  if (root) root.id = PRINT_ROOT_ID;
-  return root;
 }
 
 export async function loadPrintImages(root: HTMLElement): Promise<void> {
@@ -86,3 +92,44 @@ export async function loadPrintImages(root: HTMLElement): Promise<void> {
     }),
   );
 }
+
+async function exportPdf(
+  reading: ReadingDocument,
+  ctx: ExportContext,
+  mode: "paper" | "long",
+): Promise<boolean> {
+  if (activePrintRoot) return false;
+  const root = renderDocumentToDom(reading, { doc: ctx.doc, includePostHeader: true });
+  root.id = PRINT_ROOT_ID;
+  activePrintRoot = root;
+  ctx.doc.body.append(root);
+  try {
+    await loadPrintImages(root);
+    if (mode === "long") {
+      activeLongStyle = createLongPageStyle(root, ctx.doc);
+      ctx.doc.head.append(activeLongStyle);
+    }
+    window.print();
+    return true;
+  } catch (error) {
+    console.error("[x-pdf] 打印失败", error);
+    resetPrintSession();
+    return false;
+  }
+}
+
+export const pdfPaperExporter: DocumentExporter = {
+  id: "pdf-paper",
+  label: "保存当前页为 PDF",
+  export(reading, ctx) {
+    return exportPdf(reading, ctx, "paper");
+  },
+};
+
+export const pdfLongExporter: DocumentExporter = {
+  id: "pdf-long",
+  label: "连续长页 PDF",
+  export(reading, ctx) {
+    return exportPdf(reading, ctx, "long");
+  },
+};
