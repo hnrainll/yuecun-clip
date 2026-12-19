@@ -88,7 +88,13 @@ function renderBlock(block: Block, doc: Document, options: DomRenderOptions): HT
     }
     case "figure": {
       const figure = doc.createElement("figure");
-      figure.append(renderInlines(block.content, doc, options));
+      for (const item of block.content) {
+        figure.append(
+          item.type === "block"
+            ? renderBlock(item.block, doc, options)
+            : renderInlines([item], doc, options),
+        );
+      }
       if (block.caption && block.caption.length > 0) {
         const caption = doc.createElement("figcaption");
         caption.append(renderBlocksToFragment(block.caption, doc, options));

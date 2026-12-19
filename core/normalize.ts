@@ -549,24 +549,26 @@ function domTableToBlock(table: HTMLElement, assets: AssetCollector): Block | nu
 }
 
 function domFigureToBlock(figure: HTMLElement, assets: AssetCollector): FigureBlock | null {
-  const content: InlineNode[] = [];
+  const content: FigureBlock["content"] = [];
   const caption: Block[] = [];
+  const wrapper = document.createDocumentFragment();
   for (const child of Array.from(figure.childNodes)) {
+    wrapper.append(child);
     if (child instanceof HTMLElement && child.tagName === "FIGCAPTION") {
       caption.push(...domContainerToBlocks(child, assets));
     } else if (
       child instanceof HTMLElement &&
-      (child.tagName === "FIGURE" || child.tagName === "P")
+      (BLOCK_TAGS.has(child.tagName) ||
+        FLOW_TAGS.has(child.tagName) ||
+        (child.tagName === "A" && child.querySelector(SEMANTIC_BLOCK_SELECTOR)))
     ) {
-      content.push(...domChildrenToInlines(child, assets));
-    } else if (child.nodeType === Node.TEXT_NODE) {
-      const text = child.textContent || "";
-      if (text) content.push({ type: "text", text });
-    } else if (child instanceof HTMLElement) {
-      const wrapper = document.createElement("div");
-      wrapper.append(child.cloneNode(true));
+      for (const block of domContainerToBlocks(wrapper, assets)) {
+        content.push({ type: "block", block });
+      }
+    } else {
       content.push(...domChildrenToInlines(wrapper, assets));
     }
+    wrapper.replaceChildren();
   }
   if (content.length === 0 && caption.length === 0) return null;
   return caption.length > 0 ? { type: "figure", content, caption } : { type: "figure", content };
@@ -588,7 +590,7 @@ function domListToBlock(list: HTMLElement, assets: AssetCollector): Block | null
     : { type: "list", ordered, items };
 }
 
-function domContainerToBlocks(container: HTMLElement, assets: AssetCollector): Block[] {
+function domContainerToBlocks(container: ParentNode, assets: AssetCollector): Block[] {
   const blocks: Block[] = [];
   for (const child of Array.from(container.children)) {
     if (!(child instanceof HTMLElement)) continue;

@@ -62,7 +62,7 @@ export interface CodeBlock {
 
 export interface FigureBlock {
   type: "figure";
-  content: InlineNode[];
+  content: (InlineNode | { type: "block"; block: Block })[];
   caption?: Block[];
 }
 
@@ -144,7 +144,11 @@ export function blocksHaveReadableContent(blocks: readonly Block[]): boolean {
         break;
       case "figure":
         if (
-          inlineHasReadableContent(block.content) ||
+          block.content.some((item) =>
+            item.type === "block"
+              ? blocksHaveReadableContent([item.block])
+              : inlineHasReadableContent([item]),
+          ) ||
           (block.caption && blocksHaveReadableContent(block.caption))
         ) {
           return true;

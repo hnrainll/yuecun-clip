@@ -907,6 +907,24 @@ try {
   });
 
   // 15. Architecture-level checks: pure JSON AST, asset map, post HTML header, fallback tier, exporters, CDN allowlist.
+  withMounted(
+    `<h1 id="activity-name">图文</h1><div id="js_content"><figure><img src="${PIXEL_DATA}" alt="插图"><blockquote><p>第一段引用</p><p>第二段引用</p></blockquote><figcaption>出处</figcaption></figure></div>`,
+    () => {
+      const result = extractAndRender(new URL("https://mp.weixin.qq.com/s/figure"));
+      const figure = result?.dom.querySelector(".x-pdf-body > figure");
+      check(
+        figure?.firstElementChild?.tagName === "IMG" &&
+          Array.from(figure.querySelectorAll(":scope > blockquote > p"), (p) => p.textContent).join(
+            "|",
+          ) === "第一段引用|第二段引用" &&
+          figure.lastElementChild?.tagName === "FIGCAPTION" &&
+          figure.lastElementChild.textContent === "出处" &&
+          result?.doc.assets.length === 1,
+        "图文导出保留图内图片、两段引用和图注",
+      );
+    },
+  );
+
   withMounted(xLoggedInArticleFixture(), () => {
     const doc = extractReadingDocument(document, new URL("https://x.com/author/status/888"));
     const cloned = doc ? (JSON.parse(JSON.stringify(doc)) as ReadingDocument) : null;
