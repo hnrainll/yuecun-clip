@@ -69,6 +69,7 @@ const BLOCK_TAGS = new Set([
   "TH",
   "TD",
 ]);
+const SEMANTIC_BLOCK_SELECTOR = ["P", ...BLOCK_TAGS].join(",");
 const HEADING_TAGS = new Set(["H1", "H2", "H3", "H4", "H5", "H6"]);
 const FLOW_TAGS = new Set(["DIV", "P", "SECTION", "ARTICLE", "HEADER", "FOOTER"]);
 
@@ -282,6 +283,11 @@ function normalizeFlow(container: HTMLElement): void {
       if (child.tagName === "HR" || hasContent(child)) output.append(child);
     } else if (child.nodeName === "BR" && paragraph.lastChild?.nodeName === "BR") {
       flush();
+    } else if (child instanceof HTMLAnchorElement && child.querySelector(SEMANTIC_BLOCK_SELECTOR)) {
+      // Links can wrap flow content when they sit outside the generated paragraph.
+      flush();
+      normalizeFlow(child);
+      if (hasContent(child)) output.append(child);
     } else if (
       child instanceof HTMLElement &&
       INLINE_TAGS.has(child.tagName) &&

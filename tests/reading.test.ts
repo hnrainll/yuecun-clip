@@ -849,6 +849,21 @@ try {
     "行内标签内嵌套的布局 div 会被压平，不残留到正文",
   );
 
+  const linkedList = normalize(
+    '<p>前文</p><a href="https://example.com/list"><div><ul><li>第一项</li><li>第二项</li></ul></div></a><p>后文</p>',
+  );
+  const listLink = linkedList.querySelector<HTMLAnchorElement>(":scope > a");
+  check(
+    listLink?.href === "https://example.com/list" &&
+      Array.from(listLink.querySelectorAll(":scope > ul > li"), (item) => item.textContent).join(
+        "|",
+      ) === "第一项|第二项" &&
+      !listLink.querySelector("div") &&
+      listLink.previousElementSibling?.textContent === "前文" &&
+      listLink.nextElementSibling?.textContent === "后文",
+    "链接内列表保留链接与列表结构，同时移除布局 div",
+  );
+
   // Logged-in X article nests <article data-testid="twitterArticleReadView"> inside an outer tweet <article>.
   withMounted(xLoggedInArticleFixture(), () => {
     const url = new URL("https://x.com/author/status/888");
@@ -859,9 +874,10 @@ try {
         extracted.publishedAt === "2026-10-13T23:33:53.000Z" &&
         rendered?.querySelector(".x-pdf-meta")?.textContent ===
           new Date("2026-10-13T23:33:53.000Z").toLocaleString() &&
+        rendered.querySelector(".x-pdf-body")?.textContent?.includes("2024 年元旦") &&
         !rendered.querySelector(".x-pdf-body div, figure div, h2 div") &&
         rendered.querySelectorAll("figure > a > img").length === 2,
-      "登录态 X 长文从外层 article 读取作者与发布时间，且不残留图片外层 div",
+      "登录态 X 长文从外层 article 读取作者与发布时间，保留正文事件日期并移除图片外层 div",
     );
   });
 

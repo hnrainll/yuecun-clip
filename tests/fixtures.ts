@@ -166,6 +166,7 @@ export function xLoggedInArticleFixture(): string {
               <div><div data-testid="tweetPhoto"><div><img src="${PIXEL_DATA}#body-img" alt="配图"></div></div></div>
             </a>
             <h2><div>小节标题</div></h2>
+            <p>文中事件发生在 <time datetime="2024-01-01T00:00:00.000Z">2024 年元旦</time>。</p>
             <article><time datetime="2020-01-01T00:00:00.000Z">引用帖时间</time></article>
           </div>
         </article>

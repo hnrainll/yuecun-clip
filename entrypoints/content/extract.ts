@@ -298,12 +298,13 @@ function tweetSnippet(element: HTMLElement | null | undefined): string | undefin
 function findArticleTime(
   source: HTMLElement | null,
   outerArticle: HTMLElement | null,
+  prose: HTMLElement | null | undefined,
 ): string | undefined {
   const scope = outerArticle ?? source;
   if (!scope) return undefined;
   const owned = Array.from(scope.querySelectorAll<HTMLTimeElement>("time")).find((time) => {
     const owner = time.closest("article");
-    return !owner || owner === scope || owner === source;
+    return !prose?.contains(time) && (!owner || owner === scope || owner === source);
   });
   return owned?.getAttribute("datetime")?.trim() || owned?.textContent?.trim() || undefined;
 }
@@ -317,6 +318,7 @@ function resolveXDetails(
     isTweet?: boolean;
     headingText?: string;
     tweetText?: HTMLElement | null;
+    articleProse?: HTMLElement;
   } = {},
 ): { title: string; author: string; publishedAt?: string } {
   // Tier 1: structured metadata (og:* / JSON-LD).
@@ -353,7 +355,13 @@ function resolveXDetails(
       structuredAuthor || semanticAuthor || parsedOg.author || parsedTab.author || handle || "X",
     publishedAt:
       structured.publishedAt ||
-      (context.isTweet ? undefined : findArticleTime(source, outerArticle)),
+      (context.isTweet
+        ? undefined
+        : findArticleTime(
+            source,
+            outerArticle,
+            context.articleProse ?? source?.querySelector<HTMLElement>(SELECTORS.articleBody),
+          )),
   };
 }
 
@@ -665,6 +673,7 @@ const xAdapter: SiteAdapter = {
       const titleElement = source.querySelector<HTMLElement>(SELECTORS.articleTitle);
       const details = resolveXDetails(doc, url, {
         source,
+        articleProse: prose,
         headingText: titleElement?.textContent?.trim(),
       });
       return {
