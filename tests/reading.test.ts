@@ -925,6 +925,16 @@ try {
     },
   );
 
+  const wrappedFigure = normalize(
+    `<figure><div><img src="${PIXEL_DATA}" alt="内嵌图"></div><figcaption>说明</figcaption></figure>`,
+  );
+  check(
+    !wrappedFigure.querySelector("figure figure") &&
+      !!wrappedFigure.querySelector("figure > img") &&
+      wrappedFigure.querySelector("figure > figcaption")?.textContent === "说明",
+    "figure 内被 div 包裹的图片不会生成嵌套 figure",
+  );
+
   withMounted(xLoggedInArticleFixture(), () => {
     const doc = extractReadingDocument(document, new URL("https://x.com/author/status/888"));
     const cloned = doc ? (JSON.parse(JSON.stringify(doc)) as ReadingDocument) : null;

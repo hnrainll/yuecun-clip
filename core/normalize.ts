@@ -563,7 +563,11 @@ function domFigureToBlock(figure: HTMLElement, assets: AssetCollector): FigureBl
         (child.tagName === "A" && child.querySelector(SEMANTIC_BLOCK_SELECTOR)))
     ) {
       for (const block of domContainerToBlocks(wrapper, assets)) {
-        content.push({ type: "block", block });
+        if (block.type === "figure" && !block.caption) {
+          content.push(...block.content);
+        } else {
+          content.push({ type: "block", block });
+        }
       }
     } else {
       content.push(...domChildrenToInlines(wrapper, assets));
