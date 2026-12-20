@@ -50,6 +50,51 @@ function renderInlines(
   return fragment;
 }
 
+function formatQuotedPost(quote: HTMLQuoteElement, sourceUrl: string, doc: Document): void {
+  quote.cite = sourceUrl;
+  quote.className = "x-pdf-quoted-post";
+
+  const source = doc.createElement("a");
+  source.className = "x-pdf-quoted-post-source";
+  source.href = sourceUrl;
+  source.textContent = "查看原帖";
+  source.target = "_blank";
+  source.rel = "noopener noreferrer";
+
+  const [author, handle, date] = Array.from(quote.children);
+  const dateLink =
+    date instanceof HTMLAnchorElement
+      ? date
+      : date?.querySelector<HTMLAnchorElement>(":scope > a:only-child");
+  // X can render the date as either a link inside a paragraph or a link around one.
+  const dateOnly =
+    date?.tagName === "P" ||
+    (date === dateLink &&
+      (!date?.firstElementChild ||
+        (date.children.length === 1 && date.firstElementChild.tagName === "P")));
+  if (
+    author?.tagName === "P" &&
+    !author.querySelector("img, br") &&
+    handle?.tagName === "P" &&
+    /^@[\w]+$/.test(handle.textContent.trim()) &&
+    date &&
+    dateOnly &&
+    dateLink?.href === source.href &&
+    !date.querySelector("img, br") &&
+    date.textContent.trim() === dateLink.textContent.trim()
+  ) {
+    const byline = doc.createElement("div");
+    byline.className = "x-pdf-quoted-post-byline";
+    const dateLabel = doc.createElement("p");
+    dateLabel.textContent = date.textContent.trim();
+    date.remove();
+    quote.prepend(byline);
+    byline.append(author, handle, dateLabel, source);
+  } else {
+    quote.append(source);
+  }
+}
+
 function renderBlock(block: Block, doc: Document, options: DomRenderOptions): HTMLElement {
   switch (block.type) {
     case "paragraph": {
@@ -77,10 +122,7 @@ function renderBlock(block: Block, doc: Document, options: DomRenderOptions): HT
     case "blockquote": {
       const quote = doc.createElement("blockquote");
       quote.append(renderBlocksToFragment(block.blocks, doc, options));
-      if (block.sourceUrl) {
-        quote.cite = block.sourceUrl;
-        quote.className = "x-pdf-quoted-post";
-      }
+      if (block.sourceUrl) formatQuotedPost(quote, block.sourceUrl, doc);
       return quote;
     }
     case "code": {

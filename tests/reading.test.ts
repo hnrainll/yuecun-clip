@@ -642,7 +642,9 @@ try {
           if (!reading || !result) return;
           const body = result.querySelector(".x-pdf-body, .x-pdf-tweet-text");
           const compact = (text: string) => text.replace(/\s|\u200b|\u200c|\u200d|\ufeff/gu, "");
-          const text = compact(body?.textContent ?? "");
+          const content = body?.cloneNode(true) as Element | undefined;
+          content?.querySelectorAll(".x-pdf-quoted-post-source").forEach((link) => link.remove());
+          const text = compact(content?.textContent ?? "");
           const images = Array.from(body?.querySelectorAll("img") ?? [], (image) => image.src);
           check(
             !!expected.text && text === expected.text,
@@ -667,13 +669,13 @@ try {
           }
           if (expected.quotedPost) {
             const card = body?.querySelector<HTMLQuoteElement>(".x-pdf-quoted-post");
+            const source = card?.querySelector<HTMLAnchorElement>(".x-pdf-quoted-post-source");
             check(
               card?.cite === expected.quotedPost.url &&
                 card.textContent.includes(expected.quotedPost.title) &&
                 !!card.querySelector("img") &&
-                Array.from(card.querySelectorAll<HTMLAnchorElement>("a[href]")).some(
-                  (link) => link.href === expected.quotedPost?.url && !!link.textContent?.trim(),
-                ),
+                source?.href === expected.quotedPost.url &&
+                source.textContent === "查看原帖",
               url + " 引用原帖的封面、标题和链接应在同一个卡片内",
             );
           }
@@ -1004,6 +1006,43 @@ try {
           card.textContent.includes("原文摘要") &&
           !card.textContent.includes("互动控件"),
         "X 引用文章保持为带原帖链接的卡片，作者取主文",
+      );
+    },
+  );
+
+  withMounted(
+    `<main><article><div data-testid="User-Name">Chris</div>
+      <article data-testid="twitterArticleReadView"><h1>译文</h1><div data-article-part="body">
+        <p>原文作者：<a href="https://x.com/original">@original</a></p>
+        <div><div><div data-testid="User-Name"><div><b>原作者</b></div><div>@original</div></div>
+          <a href="https://x.com/original/status/123"><p><time datetime="2026-08-09">Aug 9</time></p></a></div>
+          <div><img src="${PIXEL_DATA}" alt="Article cover image">
+            <div><strong>原文标题</strong></div><div>原文摘要</div>
+          </div>
+        </div>
+        <p>译文继续</p>
+      </div></article>
+    </article></main>`,
+    () => {
+      const result = extractAndRender(new URL("https://x.com/author/status/456"));
+      const card = result?.dom.querySelector<HTMLQuoteElement>(".x-pdf-quoted-post");
+      const byline = card?.querySelector(".x-pdf-quoted-post-byline");
+      check(
+        result?.doc.author === "Chris" &&
+          card?.cite === "https://x.com/original/status/123" &&
+          Array.from(byline?.querySelectorAll(":scope > p") ?? [], (item) => item.textContent).join(
+            "|",
+          ) === "原作者|@original|Aug 9" &&
+          !byline?.querySelector("p a") &&
+          byline?.querySelectorAll("a").length === 1 &&
+          byline?.querySelector<HTMLAnchorElement>(".x-pdf-quoted-post-source")?.href ===
+            card.cite &&
+          card.querySelector("img")?.alt === "Article cover image" &&
+          card.textContent.includes("原文标题") &&
+          card.textContent.includes("原文摘要") &&
+          card.previousElementSibling?.textContent === "原文作者：@original" &&
+          card.nextElementSibling?.textContent === "译文继续",
+        "无卡片标记的 X 引用也保留封面、署名和摘要，文件作者取主文作者",
       );
     },
   );

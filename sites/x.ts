@@ -106,9 +106,12 @@ function parseXTabTitle(raw: string): { author?: string; title?: string } {
   return {};
 }
 
-function extractXAuthor(scope: ParentNode | null): string | undefined {
+function extractXAuthor(
+  scope: ParentNode | null,
+  articleProse?: HTMLElement | null,
+): string | undefined {
   const name = Array.from(scope?.querySelectorAll<HTMLElement>(SELECTORS.author) ?? []).find(
-    (candidate) => !candidate.closest(QUOTED_POST),
+    (candidate) => !articleProse?.contains(candidate) && !candidate.closest(QUOTED_POST),
   );
   if (!name) return undefined;
   const lines = (name.innerText || name.textContent || "")
@@ -118,6 +121,34 @@ function extractXAuthor(scope: ParentNode | null): string | undefined {
   const display = lines.find((part) => !part.startsWith("@"));
   if (display) return display;
   return lines[0]?.replace(/^@/, "") || undefined;
+}
+
+function findUnmarkedArticleQuotes(prose: HTMLElement): Map<HTMLElement, string> {
+  const quotes = new Map<HTMLElement, string>();
+  for (const cover of prose.querySelectorAll<HTMLImageElement>(
+    'img[alt="Article cover image" i]',
+  )) {
+    if (cover.closest(QUOTED_POST)) continue;
+    let frame = cover.parentElement;
+    // Some logged-in layouts have no quote marker. Find the smallest wrapper that
+    // contains the article preview, a post byline and a status permalink.
+    while (frame && frame !== prose) {
+      if (frame.querySelector(SELECTORS.author)) {
+        const permalink = Array.from(frame.querySelectorAll<HTMLAnchorElement>("a[href]")).find(
+          (link) =>
+            matchesSiteHost(X_META, link.hostname) &&
+            /\/status(?:es)?\/\d+\/?$/.test(link.pathname) &&
+            !!link.textContent?.trim(),
+        );
+        if (permalink) {
+          quotes.set(frame, permalink.href);
+          break;
+        }
+      }
+      frame = frame.parentElement;
+    }
+  }
+  return quotes;
 }
 
 function tweetSnippet(element: HTMLElement | null | undefined): string | undefined {
@@ -213,7 +244,10 @@ function resolveXDetails(
   const outerArticle = context.isTweet
     ? null
     : (source?.parentElement?.closest<HTMLElement>("article") ?? null);
-  const semanticAuthor = extractXAuthor(source) || extractXAuthor(outerArticle);
+  const articleProse =
+    context.articleProse ?? source?.querySelector<HTMLElement>(SELECTORS.articleBody);
+  const semanticAuthor =
+    extractXAuthor(source, articleProse) || extractXAuthor(outerArticle, articleProse);
 
   // Tier 3: <h1> / document.title / URL handle.
   const heading = context.isTweet
@@ -229,13 +263,7 @@ function resolveXDetails(
       structuredAuthor || semanticAuthor || parsedOg.author || parsedTab.author || handle || "X",
     publishedAt:
       structured.publishedAt ||
-      (context.isTweet
-        ? undefined
-        : findArticleTime(
-            source,
-            outerArticle,
-            context.articleProse ?? source?.querySelector<HTMLElement>(SELECTORS.articleBody),
-          )),
+      (context.isTweet ? undefined : findArticleTime(source, outerArticle, articleProse)),
   };
 }
 
@@ -299,6 +327,7 @@ export const xAdapter: SiteAdapter = {
 
     if (prose) {
       if (!hasDomContent(prose)) return null;
+      const unmarkedQuotes = findUnmarkedArticleQuotes(prose);
       const titleElement = source.querySelector<HTMLElement>(SELECTORS.articleTitle);
       const details = resolveXDetails(doc, url, {
         source,
@@ -317,6 +346,9 @@ export const xAdapter: SiteAdapter = {
         normalizeOptions: {
           ...xNormalizeOptions,
           exclude: titleElement ?? undefined,
+          quoteSource(element) {
+            return unmarkedQuotes.get(element) ?? xNormalizeOptions.quoteSource?.(element);
+          },
           shouldSkip(element) {
             return (
               !!xNormalizeOptions.shouldSkip?.(element) ||
