@@ -64,6 +64,7 @@ export interface CodeBlock {
 
 export interface FigureBlock {
   type: "figure";
+  layout?: "thumbnail";
   content: (InlineNode | { type: "block"; block: Block })[];
   caption?: Block[];
 }

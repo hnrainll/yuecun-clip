@@ -33,6 +33,42 @@ export function readingCss(scope: string): string {
     ${scope} img { display: block; max-width: 100%; width: auto; height: auto; margin: 0 auto; object-fit: contain; break-inside: avoid; }
     ${scope} figure { break-inside: avoid; }
     ${scope} figcaption { color: var(--reader-muted); font-size: 0.85em; margin-top: 0.5em; }
+    ${scope} figure[data-layout="thumbnail"] {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      gap: 0.8em;
+      padding: 0.7em 0.85em;
+      border: 1px solid var(--reader-border);
+      border-radius: 10px;
+    }
+    ${scope} figure[data-layout="thumbnail"] > img {
+      width: 4em;
+      height: 4em;
+      object-fit: cover;
+      border-radius: 6px;
+    }
+    ${scope} figure[data-layout="thumbnail"] > figcaption {
+      grid-column: 2;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 0.12em 0.75em;
+      margin: 0;
+      color: inherit;
+    }
+    ${scope} figure[data-layout="thumbnail"] > figcaption > p { grid-column: 1; margin: 0; }
+    ${scope} figure[data-layout="thumbnail"] > figcaption:only-child { grid-column: 1 / -1; }
+    ${scope} figure[data-layout="thumbnail"] > figcaption > p:first-child:not(:has(strong)) { color: var(--reader-muted); }
+    ${scope} figure[data-layout="thumbnail"] > figcaption > p:has(> a) {
+      grid-column: 2;
+      grid-row: 1 / span 3;
+      white-space: nowrap;
+    }
+    @media (max-width: 420px) {
+      ${scope} figure[data-layout="thumbnail"] > figcaption { grid-template-columns: 1fr; }
+      ${scope} figure[data-layout="thumbnail"] > figcaption > p:has(> a) { grid-area: auto / 1; }
+    }
     ${scope} a[href^="https://www.bilibili.com/video/"]:has(> figure > figcaption) {
       display: block;
       margin-bottom: 0.85em;

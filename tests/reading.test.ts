@@ -6,6 +6,7 @@ import { renderBlocksToFragment, renderDocumentToDom } from "../exporters/dom-re
 import { createStandaloneHtml } from "../exporters/html";
 import { EXPORTERS, getExporter } from "../exporters/registry";
 import { readingCss } from "../exporters/typography";
+import { BILIBILI_GOODS_LINK_EVENT, copyBilibiliGoodsLink } from "../sites/bilibili-goods-link";
 import {
   extractReadingDocument,
   isSupportedPage,
@@ -37,6 +38,14 @@ interface CorpusEntry {
     paragraphs?: { text: string; links: string[]; lineBreaks?: number }[];
     quotedPost?: { url: string; title: string };
     videos?: { url: string; title: string; cover: string }[];
+    products?: {
+      url: string;
+      title: string;
+      price: string;
+      label: string;
+      action: string;
+      cover: string;
+    }[];
   };
   layout: {
     selector: string;
@@ -479,6 +488,61 @@ try {
     },
   );
 
+  // The goods card selectors and destination come from the xQc Bilibili article.
+  withMounted(
+    `<div class="bili-opus-view">
+      <div class="opus-module-title__text">有一种 Vibe Coding 方式，叫 xQc（我人麻了）</div>
+      <div class="opus-module-content">
+        <p>推荐前文</p>
+        <div class="opus-para-link-card"><div class="bili-dyn-card-goods">
+          <div class="bili-dyn-card-goods__mark"><span>UP主的推荐</span></div>
+          <div class="bili-dyn-card-goods__wrap"><div class="bili-dyn-card-goods__one">
+            <div class="bili-dyn-card-goods__one__cover"><img src="${PIXEL_DATA}"></div>
+            <div class="bili-dyn-card-goods__one__detail">
+              <div class="bili-dyn-card-goods__one__detail__name">小白都能学的AI编程实战：从0带你做出产品</div>
+              <div class="bili-dyn-card-goods__one__detail__price"><span>¥599</span><span>起</span></div>
+            </div>
+            <div class="bili-dyn-card-goods__one__action"><button>去看看</button></div>
+          </div></div>
+        </div></div>
+        <p>推荐后文</p>
+      </div></div>`,
+    (container) => {
+      const url = new URL("https://www.bilibili.com/opus/1283122424626282533");
+      const href = "https://www.bilibili.com/cheese/play/ss475098271";
+      const title = "小白都能学的AI编程实战：从0带你做出产品";
+      const source = container.querySelector(".bili-dyn-card-goods")!;
+      const product = { name: title, jump_url: href };
+      const props = { data: { items: [product] } };
+      Object.assign(source, { __vue__: { $props: props } });
+      document.addEventListener(BILIBILI_GOODS_LINK_EVENT, copyBilibiliGoodsLink, true);
+      try {
+        const result = extractAndRender(url);
+        const card = result?.dom.querySelector("figure[data-layout=thumbnail]");
+        check(
+          card?.querySelector("img")?.src === PIXEL_DATA &&
+            card.querySelector("figcaption strong")?.textContent === title &&
+            card.querySelector("figcaption")?.textContent === `UP主的推荐${title}¥599起去看看` &&
+            card.querySelector("a")?.href === href &&
+            card.previousElementSibling?.textContent === "推荐前文" &&
+            card.nextElementSibling?.textContent === "推荐后文",
+          "B 站商品卡在原文位置保留图片、完整商品名、价格和实际购买页链接",
+        );
+        product.jump_url = "javascript:alert(1)";
+        const withoutLink = extractAndRender(url)?.dom.querySelector(
+          "figure[data-layout=thumbnail]",
+        );
+        check(
+          withoutLink?.querySelector("figcaption strong")?.textContent === title &&
+            !withoutLink.querySelector("a[href]"),
+          "B 站商品缺少安全跳转地址时保留卡片",
+        );
+      } finally {
+        document.removeEventListener(BILIBILI_GOODS_LINK_EVENT, copyBilibiliGoodsLink, true);
+      }
+    },
+  );
+
   // 9. X tweet and long article fixtures.
   withMounted(xTweetFixture(), () => {
     const tweetUrl = new URL("https://x.com/tester/status/123?s=20");
@@ -796,6 +860,23 @@ try {
                     video.title.replace(/[\t\r\n\f ]+/g, " ") &&
                   card.querySelector("img")?.src === video.cover,
                 url + " 视频卡片应保留完整封面、标题及链接 " + video.url,
+              );
+            });
+          }
+          if (expected.products) {
+            const cards = Array.from(body?.querySelectorAll("figure[data-layout=thumbnail]") ?? []);
+            check(cards.length === expected.products.length, url + " 商品卡片数量");
+            expected.products.forEach((product, index) => {
+              const card = cards[index];
+              const caption = card?.querySelector("figcaption");
+              const action = caption?.querySelector("a");
+              check(
+                card?.querySelector("img")?.src === product.cover &&
+                  caption?.querySelector("strong")?.textContent === product.title &&
+                  caption.textContent ===
+                    product.label + product.title + product.price + product.action &&
+                  action?.href === product.url,
+                url + " 商品卡片保留封面、标题、价格及准确目标 " + product.title,
               );
             });
           }

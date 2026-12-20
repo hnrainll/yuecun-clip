@@ -308,6 +308,8 @@ function copyNode(
             ? "div"
             : "span";
   const target = document.createElement(tag);
+  if (tag === "figure" && source.dataset.layout === "thumbnail")
+    target.dataset.layout = "thumbnail";
   if (tag === "p" && options.preserveParagraphAlignment) {
     target.style.textAlign = paragraphAlignment(source.style.textAlign) ?? "";
   }
@@ -646,7 +648,10 @@ function domFigureToBlock(figure: HTMLElement, assets: AssetCollector): FigureBl
     wrapper.replaceChildren();
   }
   if (content.length === 0 && caption.length === 0) return null;
-  return caption.length > 0 ? { type: "figure", content, caption } : { type: "figure", content };
+  const block: FigureBlock = { type: "figure", content };
+  if (caption.length > 0) block.caption = caption;
+  if (figure.dataset.layout === "thumbnail") block.layout = "thumbnail";
+  return block;
 }
 
 function domListToBlock(list: HTMLElement, assets: AssetCollector): Block | null {

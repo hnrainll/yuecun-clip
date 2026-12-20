@@ -135,6 +135,7 @@ function renderBlock(block: Block, doc: Document, options: DomRenderOptions): HT
     }
     case "figure": {
       const figure = doc.createElement("figure");
+      if (block.layout) figure.dataset.layout = block.layout;
       for (const item of block.content) {
         figure.append(
           item.type === "block"
