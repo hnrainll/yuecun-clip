@@ -21,8 +21,11 @@ export interface PublishedAt {
 
 export type InlineMark = "strong" | "b" | "em" | "i" | "code" | "sup" | "sub" | "s" | "del" | "u";
 
+export type TextColor = readonly [number, number, number];
+type TextAlignment = "center" | "right";
+
 export type InlineNode =
-  | { type: "text"; text: string }
+  | { type: "text"; text: string; color?: TextColor; fontScale?: number }
   | { type: "break" }
   | { type: "image"; assetId: string; url: string; alt: string }
   | { type: "link"; href?: string; children: InlineNode[] }
@@ -31,13 +34,14 @@ export type InlineNode =
 export interface ParagraphBlock {
   type: "paragraph";
   children: InlineNode[];
-  align?: "center" | "right";
+  align?: TextAlignment;
 }
 
 export interface HeadingBlock {
   type: "heading";
   level: 1 | 2 | 3 | 4 | 5 | 6;
   children: InlineNode[];
+  align?: TextAlignment;
 }
 
 export interface ListItem {
@@ -60,6 +64,9 @@ export interface BlockquoteBlock {
 export interface CodeBlock {
   type: "code";
   text: string;
+  runs?: { text: string; color?: TextColor }[];
+  background?: TextColor;
+  foreground?: TextColor;
 }
 
 export interface FigureBlock {

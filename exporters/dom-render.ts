@@ -1,4 +1,11 @@
-import type { Block, InlineNode, ReadingDocument } from "../core/ir";
+import type { Block, InlineNode, ReadingDocument, TextColor } from "../core/ir";
+import { readableAccent } from "./typography";
+
+function setReadingAccent(element: HTMLElement, color: TextColor): void {
+  element.setAttribute("data-reader-accent", "");
+  element.style.setProperty("--reader-accent-light", readableAccent(color));
+  element.style.setProperty("--reader-accent-dark", readableAccent(color, [21, 32, 43]));
+}
 
 export interface DomRenderOptions {
   doc?: Document;
@@ -16,7 +23,18 @@ function renderInlines(
   for (const node of nodes) {
     switch (node.type) {
       case "text":
-        fragment.append(doc.createTextNode(node.text));
+        if (!node.color && !node.fontScale) {
+          fragment.append(doc.createTextNode(node.text));
+          break;
+        }
+        const span = doc.createElement("span");
+        span.textContent = node.text;
+        if (node.color) setReadingAccent(span, node.color);
+        if (node.fontScale) {
+          span.style.fontSize = `calc(var(--reader-font-size, 17px) * ${node.fontScale})`;
+          span.style.lineHeight = "1.15";
+        }
+        fragment.append(span);
         break;
       case "break":
         fragment.append(doc.createElement("br"));
@@ -99,12 +117,19 @@ function renderBlock(block: Block, doc: Document, options: DomRenderOptions): HT
   switch (block.type) {
     case "paragraph": {
       const p = doc.createElement("p");
-      if (block.align) p.style.textAlign = block.align;
+      if (block.align) {
+        p.style.textAlign = block.align;
+        p.dataset.readerAlign = block.align;
+      }
       p.append(renderInlines(block.children, doc, options));
       return p;
     }
     case "heading": {
       const h = doc.createElement(`h${block.level}`);
+      if (block.align) {
+        h.style.textAlign = block.align;
+        h.dataset.readerAlign = block.align;
+      }
       h.append(renderInlines(block.children, doc, options));
       return h;
     }
@@ -129,7 +154,26 @@ function renderBlock(block: Block, doc: Document, options: DomRenderOptions): HT
     case "code": {
       const pre = doc.createElement("pre");
       const code = doc.createElement("code");
-      code.textContent = block.text;
+      if (block.background) {
+        pre.setAttribute("data-code-surface", "");
+        pre.style.backgroundColor = `rgb(${block.background.join(", ")})`;
+        pre.style.color = readableAccent(block.foreground ?? [36, 48, 59], block.background);
+      }
+      if (block.runs) {
+        for (const { text, color } of block.runs) {
+          if (!color) {
+            code.append(text);
+            continue;
+          }
+          const span = doc.createElement("span");
+          span.textContent = text;
+          if (block.background) span.style.color = readableAccent(color, block.background);
+          else setReadingAccent(span, color);
+          code.append(span);
+        }
+      } else {
+        code.textContent = block.text;
+      }
       pre.append(code);
       return pre;
     }

@@ -5,6 +5,8 @@ import type { SiteAdapter } from "./types";
 
 export const wechatNormalizeOptions: ContentOptions = {
   preferLazyImages: true,
+  preserveAuthorTypography: true,
+  preserveRenderedLineBreaks: true,
   shouldSkip(element) {
     return element.matches(
       "#js_image_content > .rich_media_title, #js_image_content > .rich_media_meta_list",

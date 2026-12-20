@@ -41,6 +41,8 @@ interface CorpusEntry {
     images: string[];
     paragraphs?: { text: string; links: string[]; lineBreaks?: number }[];
     quotedPost?: { url: string; title: string };
+    styleEvidence?: { number: string; first: string; second: string; highlight: string };
+    codeBlocks?: { text: string; background: string; accents: string[] }[];
     videos?: { url: string; title: string; cover: string }[];
     products?: {
       url: string;
@@ -389,6 +391,99 @@ try {
     container.querySelector("#js_content")!.replaceChildren();
     check(extractReadingDocument(document, wechatUrl) === null, "微信正文未加载时拒绝导出");
   });
+
+  // WeChat's chapter number lives in a centered section outside the two centered headings.
+  const typographyEvidence = {
+    number: "01",
+    first: "你没能达到理想境界",
+    second: "是因为你还不是那种能达到那里的人",
+    highlight: "真正的改变比说服自己今年要更自律、更高效要深远得多。",
+  };
+  function checkWechatTypography(dom: Element | undefined, evidence: typeof typographyEvidence) {
+    const blocks = Array.from(dom?.querySelector(".x-pdf-body")?.children ?? []);
+    const number = blocks.find((block) => block.textContent === evidence.number);
+    const headings = [number?.nextElementSibling, number?.nextElementSibling?.nextElementSibling];
+    const accent = Array.from(
+      dom?.querySelectorAll<HTMLElement>("[data-reader-accent]") ?? [],
+    ).find((node) => node.textContent === evidence.highlight);
+    check(
+      number instanceof HTMLElement &&
+        number.style.textAlign === "center" &&
+        !!number.querySelector("em span[style*='font-size']") &&
+        headings.every(
+          (heading, index) =>
+            heading instanceof HTMLElement &&
+            heading.style.textAlign === "center" &&
+            heading.textContent === (index === 0 ? evidence.first : evidence.second) &&
+            !!heading.querySelector("[data-reader-accent]"),
+        ),
+      "微信真实章节保留居中、大号斜体编号和相邻的两行彩色标题",
+    );
+    check(
+      !!accent?.closest("p") &&
+        !!accent.closest("strong") &&
+        accent.style.getPropertyValue("--reader-accent-light") === "rgb(0, 122, 170)",
+      "微信蓝色加粗强调保留在原正文段落内",
+    );
+    const [first, second] = headings;
+    if (dom && number && first && second) {
+      const preview = document.createElement("div");
+      preview.className = "wechat-style-test";
+      const css = document.createElement("style");
+      css.textContent = readingCss(".wechat-style-test");
+      preview.append(css, dom);
+      document.body.append(preview);
+      try {
+        const displayNumber = number.querySelector("em span");
+        check(
+          !!displayNumber &&
+            Number.parseFloat(getComputedStyle(displayNumber).fontSize) >=
+              Number.parseFloat(getComputedStyle(preview).fontSize) * 2 &&
+            first.getBoundingClientRect().top - number.getBoundingClientRect().bottom < 8 &&
+            second.getBoundingClientRect().top - first.getBoundingClientRect().bottom < 8,
+          "微信导出样式将编号和两行章标题紧凑排列，并保持编号的相对字号",
+        );
+      } finally {
+        dom.remove();
+        preview.remove();
+      }
+    }
+  }
+  withMounted(
+    `<h1 id="activity-name">章节排版</h1><div id="js_content" style="font-size:17px">
+      <p>正文。<span style="color:rgb(0,122,170);font-weight:bold">${typographyEvidence.highlight}</span></p>
+      <section style="text-align:center"><span style="font-size:40px;color:rgb(255,76,65);font-style:italic">01</span></section>
+      <section style="text-align:justify"><h3 style="text-align:center"><span style="color:rgb(255,76,65)">${typographyEvidence.first}</span></h3></section>
+      <section style="text-align:justify"><h3 style="text-align:center"><span style="color:rgb(255,76,65)">${typographyEvidence.second}</span></h3></section>
+    </div>`,
+    () =>
+      checkWechatTypography(
+        extractAndRender(new URL("https://mp.weixin.qq.com/s/iYhvAuFND19-SxkI87wybg"))?.dom,
+        typographyEvidence,
+      ),
+  );
+
+  // WeChat's mdnice markup encodes code lines as nested <br> and indents as non-breaking spaces.
+  withMounted(
+    `<h1 id="activity-name">代码排版</h1><div id="js_content">
+      <pre data-tool="mdnice编辑器"><code style="background:#282c34;color:#abb2bf"><span style="color:#c678dd"><span>while</span></span><span>&nbsp;</span><span style="color:#56b6c2">True</span>:<span><br></span><span>&nbsp; &nbsp; context = build_context()</span><span><br></span><span><br></span><span>&nbsp; &nbsp; done()</span><span><br></span></code></pre>
+    </div>`,
+    () => {
+      const pre = extractAndRender(
+        new URL("https://mp.weixin.qq.com/s/_dn6GRSLQ9i2CsyuBCrOWw"),
+      )?.dom.querySelector("pre");
+      check(
+        pre?.textContent === "while True:\n    context = build_context()\n\n    done()\n",
+        "微信代码保留原始行、空行及可复制的缩进",
+      );
+      check(
+        pre?.style.backgroundColor === "rgb(40, 44, 52)" &&
+          pre.style.color === "rgb(171, 178, 191)" &&
+          pre.querySelector<HTMLSpanElement>("code span")?.style.color === "rgb(198, 120, 221)",
+        "微信代码保留原背景、正文前景与语法高亮",
+      );
+    },
+  );
 
   // 8. Bilibili adapter fixture.
   withMounted(bilibiliOpusFixture(), (container) => {
@@ -833,6 +928,25 @@ try {
           check(corpusKind === expected.kind, url + " 文档类型");
           if (!reading || !result) return;
           const body = result.querySelector(".x-pdf-body, .x-pdf-tweet-text");
+          if (expected.styleEvidence) checkWechatTypography(result, expected.styleEvidence);
+          if (expected.codeBlocks) {
+            const blocks = body?.querySelectorAll("pre");
+            check(blocks?.length === expected.codeBlocks.length, url + " 代码块数量");
+            expected.codeBlocks.forEach((code, index) => {
+              const block = blocks?.[index];
+              const tokens = Array.from(
+                block?.querySelectorAll<HTMLSpanElement>("code span") ?? [],
+              );
+              check(
+                block?.textContent === code.text &&
+                  block.style.backgroundColor === code.background &&
+                  code.accents.every((word) =>
+                    tokens.some((token) => token.textContent === word && !!token.style.color),
+                  ),
+                url + " 代码块 " + (index + 1) + " 保留原始行、缩进、底色及语法高亮",
+              );
+            });
+          }
           const compact = (text: string) => text.replace(/\s|\u200b|\u200c|\u200d|\ufeff/gu, "");
           const content = body?.cloneNode(true) as Element | undefined;
           content?.querySelectorAll(".x-pdf-quoted-post-source").forEach((link) => link.remove());

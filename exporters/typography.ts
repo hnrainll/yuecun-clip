@@ -1,3 +1,31 @@
+import type { TextColor } from "../core/ir";
+
+function luminance(color: TextColor): number {
+  const [red = 0, green = 0, blue = 0] = color.map((channel) => {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return red * 0.2126 + green * 0.7152 + blue * 0.0722;
+}
+
+export function readableAccent(color: TextColor, surface: TextColor = [255, 255, 255]): string {
+  const background = luminance(surface);
+  const endpoint = background > 0.179 ? 0 : 255;
+  const candidate = (amount: number): TextColor => [
+    Math.round(color[0] + (endpoint - color[0]) * amount),
+    Math.round(color[1] + (endpoint - color[1]) * amount),
+    Math.round(color[2] + (endpoint - color[2]) * amount),
+  ];
+  for (let step = 0; step <= 20; step += 1) {
+    const adjusted = candidate(step / 20);
+    const foreground = luminance(adjusted);
+    const contrast =
+      (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05);
+    if (contrast >= 4.5) return `rgb(${adjusted.join(", ")})`;
+  }
+  return `rgb(${endpoint}, ${endpoint}, ${endpoint})`;
+}
+
 // Shared reading typography. Exporters own only the page shell and pagination.
 export function readingCss(scope: string): string {
   return `
@@ -20,6 +48,17 @@ export function readingCss(scope: string): string {
     ${scope} h3 { font-size: 1.2em; line-height: 1.4; font-weight: 700; margin: 1.4em 0 0.6em; }
     ${scope} :where(h4, h5, h6) { font-size: 1.05em; line-height: 1.45; font-weight: 700; margin: 1.3em 0 0.6em; }
     ${scope} :where(h1, h2, h3, h4, h5, h6) { break-after: avoid; }
+    ${scope} [data-reader-align="center"]:has(+ :is(h1,h2,h3,h4,h5,h6)[data-reader-align="center"]) {
+      margin-bottom: 0.12em;
+      break-after: avoid;
+    }
+    ${scope} [data-reader-align="center"] + :is(h1,h2,h3,h4,h5,h6)[data-reader-align="center"] {
+      margin-top: 0;
+    }
+    ${scope} [data-reader-accent] { color: var(--reader-accent-light); }
+    @media screen and (prefers-color-scheme: dark) {
+      ${scope} [data-reader-accent] { color: var(--reader-accent-dark); }
+    }
     ${scope} :where(ul, ol) { padding-left: 1.6em; }
     ${scope} li { margin: 0.25em 0; }
     ${scope} li > :where(ul, ol) { margin-top: 0.3em; }
@@ -101,6 +140,12 @@ export function readingCss(scope: string): string {
     ${scope} :where(pre, code) { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
     ${scope} pre { white-space: pre-wrap; tab-size: 4; padding: 0.85em; background: #8881; }
     ${scope} pre code { font-size: 1em; }
+    ${scope} pre[data-code-surface] {
+      border-radius: 6px;
+      text-align: left;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
     ${scope} table { width: 100%; border-collapse: collapse; }
     ${scope} :where(th, td) { padding: 0.4em 0.6em; border: 1px solid var(--reader-border); vertical-align: top; }
     ${scope} th { font-weight: 700; }

@@ -1,6 +1,7 @@
 import type {
   AssetRef,
   Block,
+  CodeBlock,
   FigureBlock,
   InlineMark,
   InlineNode,
@@ -8,6 +9,7 @@ import type {
   TableCell,
   TableRow,
   TableSection,
+  TextColor,
 } from "./ir";
 
 // Site-agnostic semantic normalizer: live DOM -> sanitized semantic DOM -> pure Block AST.
@@ -18,6 +20,7 @@ export interface ContentOptions {
   preserveWhitespace?: boolean;
   preserveParagraphAlignment?: boolean;
   preserveRenderedLineBreaks?: boolean;
+  preserveAuthorTypography?: boolean;
   exclude?: HTMLElement;
   shouldSkip?: (element: HTMLElement) => boolean;
   replaceElement?: (element: HTMLElement) => HTMLElement | undefined;
@@ -52,6 +55,9 @@ interface InheritedStyle {
   fontWeight: number;
   fontStyle: string;
   keepsNewlines: boolean;
+  baseFontSize?: number;
+  color?: TextColor;
+  fontScale?: number;
 }
 
 const DEFAULT_STYLE: InheritedStyle = {
@@ -78,6 +84,7 @@ const SKIP_TAGS = new Set([
 ]);
 const INLINE_TAGS = new Set([
   "A",
+  "SPAN",
   "BR",
   "STRONG",
   "B",
@@ -228,6 +235,34 @@ function readInheritedStyle(style: CSSStyleDeclaration | null): InheritedStyle {
   };
 }
 
+function solidColor(color: string): TextColor | undefined {
+  const rgb = color.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
+  if (!rgb) return;
+  return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+}
+
+function accentColor(color: string): TextColor | undefined {
+  const channels = solidColor(color);
+  if (channels && Math.max(...channels) - Math.min(...channels) >= 24) return channels;
+}
+
+function appendStyledText(
+  parent: HTMLElement,
+  text: string,
+  color?: TextColor,
+  fontScale?: number,
+): void {
+  if (!text.trim() || (!color && !fontScale)) {
+    parent.append(text);
+    return;
+  }
+  const span = document.createElement("span");
+  if (color) span.style.color = `rgb(${color.join(", ")})`;
+  if (fontScale) span.dataset.fontScale = String(fontScale);
+  span.textContent = text;
+  parent.append(span);
+}
+
 function emphasis(
   source: HTMLElement,
   target: HTMLElement,
@@ -254,7 +289,7 @@ function copyNode(
   if (source.nodeType === Node.TEXT_NODE) {
     const text = source.textContent || "";
     if (options.preserveWhitespace) {
-      parent.append(text);
+      appendStyledText(parent, text, parentStyle.color);
       return;
     }
     const lines =
@@ -263,7 +298,14 @@ function copyNode(
         : [text];
     lines.forEach((line, index) => {
       if (index > 0) parent.append(document.createElement("br"));
-      if (line) parent.append(line.replace(/[\t\r\n\f ]+/g, " "));
+      if (line) {
+        appendStyledText(
+          parent,
+          line.replace(/[\t\r\n\f ]+/g, " "),
+          parentStyle.color,
+          parentStyle.fontScale,
+        );
+      }
     });
     return;
   }
@@ -316,8 +358,25 @@ function copyNode(
   const target = document.createElement(tag);
   if (tag === "figure" && source.dataset.layout === "thumbnail")
     target.dataset.layout = "thumbnail";
+  if (tag === "pre" && computed && options.preserveAuthorTypography) {
+    const code = source.querySelector(":scope > code");
+    const codeStyle = code && getComputedStyle(code);
+    const background =
+      codeStyle && solidColor(codeStyle.backgroundColor)
+        ? codeStyle.backgroundColor
+        : computed.backgroundColor;
+    if (solidColor(background)) {
+      target.style.backgroundColor = background;
+      target.style.color = codeStyle?.color || computed.color;
+    }
+    if (source.dataset.tool === "mdnice编辑器") target.dataset.codeIndent = "spaces";
+  }
   if (tag === "p" && options.preserveParagraphAlignment) {
     target.style.textAlign = paragraphAlignment(source.style.textAlign) ?? "";
+  }
+  if (options.preserveAuthorTypography && (FLOW_TAGS.has(source.tagName) || heading)) {
+    target.style.textAlign =
+      paragraphAlignment(computed?.textAlign ?? source.style.textAlign) ?? "";
   }
   if (quoteSource && /^https?:\/\//i.test(quoteSource)) {
     target.setAttribute("cite", quoteSource);
@@ -339,6 +398,18 @@ function copyNode(
   const childOptions =
     source.tagName === "PRE" ? { ...options, preserveWhitespace: true } : options;
   const currentStyle = computed ? readInheritedStyle(computed) : parentStyle;
+  if (computed && options.preserveAuthorTypography) {
+    currentStyle.baseFontSize = parentStyle.baseFontSize;
+    currentStyle.color = source.style.color ? accentColor(computed.color) : parentStyle.color;
+    currentStyle.fontScale = parentStyle.fontScale;
+    if (source.style.fontSize && currentStyle.baseFontSize) {
+      const scale = Number.parseFloat(computed.fontSize) / currentStyle.baseFontSize;
+      currentStyle.fontScale =
+        scale >= 1.15 || scale <= 0.88
+          ? Math.min(2.5, Math.max(0.8, Math.round(scale * 100) / 100))
+          : undefined;
+    }
+  }
   for (const child of source.childNodes) {
     copyNode(child, target, childOptions, headingOffset, currentStyle);
   }
@@ -529,8 +600,12 @@ function normalizeToContainer(source: Node, options: ContentOptions = {}): HTMLD
     parentElement && parentElement.isConnected
       ? readInheritedStyle(getComputedStyle(parentElement))
       : DEFAULT_STYLE;
+  const baseFontSize =
+    options.preserveAuthorTypography && source instanceof HTMLElement && source.isConnected
+      ? Number.parseFloat(getComputedStyle(source).fontSize)
+      : undefined;
   const content = document.createElement("div");
-  copyNode(source, content, options, headingOffset, initialStyle);
+  copyNode(source, content, options, headingOffset, { ...initialStyle, baseFontSize });
   normalizeFlow(content);
   return content;
 }
@@ -546,6 +621,13 @@ function domChildrenToInlines(parent: Node, assets: AssetCollector): InlineNode[
     if (!(child instanceof HTMLElement)) continue;
     if (child.tagName === "BR") {
       result.push({ type: "break" });
+      continue;
+    }
+    if (child.tagName === "SPAN") {
+      const text = child.textContent ?? "";
+      const color = accentColor(child.style.color);
+      const fontScale = Number(child.dataset.fontScale) || undefined;
+      if (text) result.push({ type: "text", text, color, fontScale });
       continue;
     }
     if (child instanceof HTMLImageElement) {
@@ -676,6 +758,35 @@ function domListToBlock(list: HTMLElement, assets: AssetCollector): Block | null
     : { type: "list", ordered, items };
 }
 
+function domCodeToBlock(pre: HTMLElement): CodeBlock | null {
+  const runs: NonNullable<CodeBlock["runs"]> = [];
+  const visit = (node: Node, color?: TextColor): void => {
+    if (node.nodeType === Node.TEXT_NODE || node.nodeName === "BR") {
+      const text = node.nodeName === "BR" ? "\n" : node.textContent || "";
+      if (text) {
+        runs.push({
+          text: pre.dataset.codeIndent === "spaces" ? text.replaceAll("\u00a0", " ") : text,
+          color,
+        });
+      }
+    } else if (node instanceof HTMLElement) {
+      const inherited = solidColor(node.style.color) ?? color;
+      node.childNodes.forEach((child) => visit(child, inherited));
+    }
+  };
+  pre.childNodes.forEach((node) => visit(node));
+  const text = runs.map((run) => run.text).join("");
+  if (!text) return null;
+  const background = solidColor(pre.style.backgroundColor);
+  const foreground = solidColor(pre.style.color);
+  return {
+    type: "code",
+    text,
+    ...(runs.some((run) => run.color) && { runs }),
+    ...(background && { background, foreground }),
+  };
+}
+
 function domContainerToBlocks(container: ParentNode, assets: AssetCollector): Block[] {
   const blocks: Block[] = [];
   for (const child of Array.from(container.children)) {
@@ -695,6 +806,7 @@ function domContainerToBlocks(container: ParentNode, assets: AssetCollector): Bl
           type: "heading",
           level: Number(headingMatch[1]) as 1 | 2 | 3 | 4 | 5 | 6,
           children,
+          align: paragraphAlignment(child.style.textAlign),
         });
       }
       continue;
@@ -711,8 +823,8 @@ function domContainerToBlocks(container: ParentNode, assets: AssetCollector): Bl
       continue;
     }
     if (child.tagName === "PRE") {
-      const text = child.textContent || "";
-      if (text) blocks.push({ type: "code", text });
+      const code = domCodeToBlock(child);
+      if (code) blocks.push(code);
       continue;
     }
     if (child.tagName === "FIGURE") {
