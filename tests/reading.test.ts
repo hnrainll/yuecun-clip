@@ -1047,6 +1047,53 @@ try {
     },
   );
 
+  withMounted(
+    `<main><article><div data-testid="User-Name">主作者</div>
+      <article data-testid="twitterArticleReadView"><h1>中文界面译文</h1><div data-article-part="body">
+        <p>导语</p>
+        <div>
+          <div>
+            <div data-testid="User-Name"><div><b>原作者</b></div><div>@origin_cn</div></div>
+            <span>·</span>
+            <a href="https://x.com/origin_cn/status/321"><time datetime="2026-08-10">8月10日</time></a>
+          </div>
+          <div>
+            <img src="${PIXEL_DATA}" alt="文章封面图片">
+            <div><strong>中文界面原文标题</strong></div>
+          </div>
+        </div>
+        <div>
+          <div>
+            <div data-testid="User-Name"><div><b>纯文作者</b></div><div>@text_only</div></div>
+            <a href="https://x.com/text_only/status/654">8月11日</a>
+          </div>
+          <div>无封面的纯文字引用推文</div>
+        </div>
+        <div class="safe-section">
+          <h2>正文小节</h2>
+          <p><img src="${PIXEL_DATA}" alt="Article cover image">普通正文插图不应被误判为引用卡片</p>
+        </div>
+      </div></article>
+    </article></main>`,
+    () => {
+      const result = extractAndRender(new URL("https://x.com/main/status/999"));
+      const cards = Array.from(
+        result?.dom.querySelectorAll<HTMLQuoteElement>(".x-pdf-quoted-post") ?? [],
+      );
+      check(
+        result?.doc.author === "主作者" &&
+          cards.length === 2 &&
+          cards[0]?.cite === "https://x.com/origin_cn/status/321" &&
+          cards[0].textContent.includes("中文界面原文标题") &&
+          cards[1]?.cite === "https://x.com/text_only/status/654" &&
+          cards[1].textContent.includes("无封面的纯文字引用推文") &&
+          result.dom.querySelector(".x-pdf-body > h2")?.textContent === "正文小节" &&
+          !cards.some((card) => card.textContent.includes("普通正文插图")),
+        "无标记 X 引用识别不依赖英文 alt、支持纯文字引用且不会误包正文小节",
+      );
+    },
+  );
+
   // Logged-in X article nests <article data-testid="twitterArticleReadView"> inside an outer tweet <article>.
   withMounted(xLoggedInArticleFixture(), () => {
     const url = new URL("https://x.com/author/status/888");

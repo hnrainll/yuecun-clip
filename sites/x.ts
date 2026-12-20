@@ -123,29 +123,88 @@ function extractXAuthor(
   return lines[0]?.replace(/^@/, "") || undefined;
 }
 
+const QUOTE_HEADING_SELECTOR = "h1, h2, h3, h4, h5, h6";
+const MAX_QUOTE_HEADER_DEPTH = 6;
+const MAX_QUOTE_CARD_DEPTH = 3;
+
+function isValidQuoteCandidate(frame: HTMLElement): boolean {
+  return (
+    !frame.querySelector(QUOTE_HEADING_SELECTOR) &&
+    frame.querySelectorAll(SELECTORS.author).length === 1 &&
+    !frame.querySelector(QUOTED_POST)
+  );
+}
+
+function findStatusPermalink(container: HTMLElement): HTMLAnchorElement | undefined {
+  return Array.from(container.querySelectorAll<HTMLAnchorElement>("a[href]")).find(
+    (link) =>
+      matchesSiteHost(X_META, link.hostname) &&
+      /\/status(?:es)?\/\d+\/?$/.test(link.pathname) &&
+      !!link.textContent?.trim(),
+  );
+}
+
+function hasQuoteBodyOutside(container: HTMLElement, excluded: readonly HTMLElement[]): boolean {
+  const isExcluded = (node: Node): boolean =>
+    excluded.some((element) => element === node || element.contains(node));
+  const hasContentImg = Array.from(container.querySelectorAll<HTMLImageElement>("img")).some(
+    (img) => {
+      if (isExcluded(img) || img.closest('[data-post-avatar], [data-testid="Tweet-User-Avatar"]')) {
+        return false;
+      }
+      const url = resolveImageUrl(img, xNormalizeOptions);
+      return !!url && classifyXImage(img, url) === "content";
+    },
+  );
+  if (hasContentImg) return true;
+  const walker = container.ownerDocument.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  let current = walker.nextNode();
+  while (current) {
+    if (!isExcluded(current)) {
+      const cleaned = (current.textContent || "").replace(/[\s·•|,/\\:-]+/g, "");
+      if (cleaned.length > 0) return true;
+    }
+    current = walker.nextNode();
+  }
+  return false;
+}
+
 function findUnmarkedArticleQuotes(prose: HTMLElement): Map<HTMLElement, string> {
   const quotes = new Map<HTMLElement, string>();
-  for (const cover of prose.querySelectorAll<HTMLImageElement>(
-    'img[alt="Article cover image" i]',
-  )) {
-    if (cover.closest(QUOTED_POST)) continue;
-    let frame = cover.parentElement;
-    // Some logged-in layouts have no quote marker. Find the smallest wrapper that
-    // contains the article preview, a post byline and a status permalink.
-    while (frame && frame !== prose) {
-      if (frame.querySelector(SELECTORS.author)) {
-        const permalink = Array.from(frame.querySelectorAll<HTMLAnchorElement>("a[href]")).find(
-          (link) =>
-            matchesSiteHost(X_META, link.hostname) &&
-            /\/status(?:es)?\/\d+\/?$/.test(link.pathname) &&
-            !!link.textContent?.trim(),
-        );
-        if (permalink) {
-          quotes.set(frame, permalink.href);
+  for (const author of prose.querySelectorAll<HTMLElement>(SELECTORS.author)) {
+    if (author.closest(QUOTED_POST)) continue;
+
+    // Step 1: climb from the language-agnostic User-Name marker to find its status permalink.
+    let header = author.parentElement;
+    let permalink: HTMLAnchorElement | undefined;
+    for (let depth = 0; header && header !== prose && depth < MAX_QUOTE_HEADER_DEPTH; depth++) {
+      if (!isValidQuoteCandidate(header)) {
+        header = null;
+        break;
+      }
+      permalink = findStatusPermalink(header);
+      if (permalink) break;
+      header = header.parentElement;
+    }
+    if (!header || header === prose || !permalink) continue;
+
+    // Step 2: if the smallest wrapper only holds byline + permalink, climb up to include
+    // the sibling card body without crossing into surrounding article sections.
+    let card: HTMLElement | null = header;
+    if (!hasQuoteBodyOutside(header, [author, permalink])) {
+      let ancestor = header.parentElement;
+      card = null;
+      for (let depth = 0; ancestor && ancestor !== prose && depth < MAX_QUOTE_CARD_DEPTH; depth++) {
+        if (!isValidQuoteCandidate(ancestor)) break;
+        if (hasQuoteBodyOutside(ancestor, [header])) {
+          card = ancestor;
           break;
         }
+        ancestor = ancestor.parentElement;
       }
-      frame = frame.parentElement;
+    }
+    if (card && !quotes.has(card)) {
+      quotes.set(card, permalink.href);
     }
   }
   return quotes;
