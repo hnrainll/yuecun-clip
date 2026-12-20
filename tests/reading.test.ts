@@ -6,7 +6,11 @@ import { renderBlocksToFragment, renderDocumentToDom } from "../exporters/dom-re
 import { createStandaloneHtml } from "../exporters/html";
 import { EXPORTERS, getExporter } from "../exporters/registry";
 import { readingCss } from "../exporters/typography";
-import { BILIBILI_GOODS_LINK_EVENT, copyBilibiliGoodsLink } from "../sites/bilibili-goods-link";
+import {
+  BILIBILI_GOODS_LINK_EVENT,
+  BILIBILI_GOODS_LINK_RESPONSE_ATTR,
+  copyBilibiliGoodsLink,
+} from "../sites/bilibili-goods-link";
 import {
   extractReadingDocument,
   isSupportedPage,
@@ -539,7 +543,7 @@ try {
             card.querySelector("figcaption strong")?.textContent === title &&
             card.querySelector("figcaption")?.textContent === `UP主的推荐${title}¥599起去看看` &&
             card.querySelector("a")?.href === href &&
-            !container.querySelector("[data-yuecun-goods-href]") &&
+            !container.querySelector(`[${BILIBILI_GOODS_LINK_RESPONSE_ATTR}]`) &&
             card.previousElementSibling?.textContent === "推荐前文" &&
             card.nextElementSibling?.textContent === "推荐后文",
           "B 站商品卡在原文位置保留图片、完整商品名、价格、购买页链接并清理临时属性",
@@ -556,6 +560,18 @@ try {
       } finally {
         document.removeEventListener(BILIBILI_GOODS_LINK_EVENT, copyBilibiliGoodsLink, true);
       }
+      const item = source.querySelector(".bili-dyn-card-goods__one")!;
+      item.setAttribute("data-yuecun-goods-href", href);
+      const readProductLink = () =>
+        extractAndRender(url)?.dom.querySelector<HTMLAnchorElement>(
+          "figure[data-layout=thumbnail] a",
+        )?.href;
+      const first = readProductLink();
+      const second = readProductLink();
+      check(
+        first === href && second === href && item.getAttribute("data-yuecun-goods-href") === href,
+        "同一份 B 站商品快照连续提取两次都保留商品链接",
+      );
     },
   );
 
@@ -895,6 +911,18 @@ try {
                 url + " 商品卡片保留封面、标题、价格及准确目标 " + product.title,
               );
             });
+            const replay = extractAndRender(new URL(url));
+            const replayLinks = Array.from(
+              replay?.dom.querySelectorAll<HTMLAnchorElement>("figure[data-layout=thumbnail] a") ??
+                [],
+            );
+            check(
+              replayLinks.length === expected.products.length &&
+                expected.products.every(
+                  (product, index) => replayLinks[index]?.href === product.url,
+                ),
+              url + " 同一原页快照再次提取时保留商品链接",
+            );
           }
           check(
             images.length === expected.images.length &&

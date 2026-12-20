@@ -1,7 +1,11 @@
 import { canProxyImage } from "../core/assets";
 import { canonicalUrl, hasDomContent, readStructuredMetadata } from "../core/metadata";
 import { imageUrl, type ContentOptions } from "../core/normalize";
-import { BILIBILI_GOODS_LINK_ATTR, BILIBILI_GOODS_LINK_EVENT } from "./bilibili-goods-link";
+import {
+  BILIBILI_GOODS_LINK_EVENT,
+  BILIBILI_GOODS_LINK_RESPONSE_ATTR,
+  BILIBILI_GOODS_SNAPSHOT_ATTR,
+} from "./bilibili-goods-link";
 import { BILIBILI_META, matchesSiteHost } from "./meta";
 import type { SiteAdapter } from "./types";
 
@@ -84,8 +88,10 @@ function goodsCard(source: HTMLElement): HTMLElement | undefined {
     caption.append(amount);
   }
   source.dispatchEvent(new Event(BILIBILI_GOODS_LINK_EVENT, { bubbles: true }));
-  const href = item.getAttribute(BILIBILI_GOODS_LINK_ATTR);
-  item.removeAttribute(BILIBILI_GOODS_LINK_ATTR);
+  const href =
+    item.getAttribute(BILIBILI_GOODS_LINK_RESPONSE_ATTR) ??
+    item.getAttribute(BILIBILI_GOODS_SNAPSHOT_ATTR);
+  item.removeAttribute(BILIBILI_GOODS_LINK_RESPONSE_ATTR);
   const url = parseSafeHttpUrl(href);
   if (url) {
     const action = doc.createElement("p");

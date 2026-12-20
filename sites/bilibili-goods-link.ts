@@ -1,5 +1,7 @@
 export const BILIBILI_GOODS_LINK_EVENT = "yuecun:bilibili-goods-link";
-export const BILIBILI_GOODS_LINK_ATTR = "data-yuecun-goods-href";
+export const BILIBILI_GOODS_LINK_RESPONSE_ATTR = "data-yuecun-goods-href-response";
+// Existing offline snapshots store the product address under this attribute.
+export const BILIBILI_GOODS_SNAPSHOT_ATTR = "data-yuecun-goods-href";
 
 export function copyBilibiliGoodsLink(event: Event): void {
   if (!(event.target instanceof HTMLElement)) return;
@@ -14,10 +16,10 @@ export function copyBilibiliGoodsLink(event: Event): void {
   const title = item?.querySelector(".bili-dyn-card-goods__one__detail__name")?.textContent?.trim();
   const items = view?.$props?.data?.items;
   if (!item || !view) return;
-  item.removeAttribute(BILIBILI_GOODS_LINK_ATTR);
+  item.removeAttribute(BILIBILI_GOODS_LINK_RESPONSE_ATTR);
   if (!title || !Array.isArray(items) || items.length !== 1) return;
   const data = items[0];
   if (data?.name === title && typeof data.jump_url === "string") {
-    item.setAttribute(BILIBILI_GOODS_LINK_ATTR, data.jump_url);
+    item.setAttribute(BILIBILI_GOODS_LINK_RESPONSE_ATTR, data.jump_url);
   }
 }
