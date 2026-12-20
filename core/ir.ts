@@ -53,6 +53,7 @@ export interface ListBlock {
 export interface BlockquoteBlock {
   type: "blockquote";
   blocks: Block[];
+  sourceUrl?: string;
 }
 
 export interface CodeBlock {

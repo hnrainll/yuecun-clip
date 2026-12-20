@@ -35,6 +35,7 @@ interface CorpusEntry {
     text: string;
     images: string[];
     paragraphs?: { text: string; links: string[] }[];
+    quotedPost?: { url: string; title: string };
   };
   layout: {
     selector: string;
@@ -664,6 +665,18 @@ try {
               check(match, url + " 段落 " + (index + 1) + " 应保留完整文字和段内链接");
             }
           }
+          if (expected.quotedPost) {
+            const card = body?.querySelector<HTMLQuoteElement>(".x-pdf-quoted-post");
+            check(
+              card?.cite === expected.quotedPost.url &&
+                card.textContent.includes(expected.quotedPost.title) &&
+                !!card.querySelector("img") &&
+                Array.from(card.querySelectorAll<HTMLAnchorElement>("a[href]")).some(
+                  (link) => link.href === expected.quotedPost?.url && !!link.textContent?.trim(),
+                ),
+              url + " 引用原帖的封面、标题和链接应在同一个卡片内",
+            );
+          }
           check(
             images.length === expected.images.length &&
               images.every((src, index) => src === expected.images[index]),
@@ -966,6 +979,33 @@ try {
     Array.from(inlineSection.querySelectorAll(":scope > p"), (p) => p.textContent).join("|") ===
       "前文行内标签后文|卡片第一段|卡片第二段",
     "行内 section 保留在原段落内，多段 inline-block 卡片不误合并段落",
+  );
+
+  withMounted(
+    `<main><article data-testid="tweet"><div data-testid="User-Name">译者</div>
+      <article data-testid="twitterArticleReadView"><h1>译文</h1><div data-article-part="body">
+        <p>译文开头</p><div role="link">
+          <article><div data-testid="User-Name">原作者</div>
+            <a href="https://x.com/original/status/123"><div><img src="${PIXEL_DATA}" alt="封面"></div><div>原文标题</div><div>原文摘要</div></a>
+            <div data-testid="like">互动控件</div>
+          </article>
+        </div><p>译文继续</p>
+      </div></article>
+    </article></main>`,
+    () => {
+      const result = extractAndRender(new URL("https://x.com/author/status/456"));
+      const card = result?.dom.querySelector<HTMLQuoteElement>(".x-pdf-quoted-post");
+      check(
+        result?.doc.author === "译者" &&
+          card?.cite === "https://x.com/original/status/123" &&
+          card.previousElementSibling?.textContent === "译文开头" &&
+          card.nextElementSibling?.textContent === "译文继续" &&
+          !!card.querySelector('a[href="https://x.com/original/status/123"] img') &&
+          card.textContent.includes("原文摘要") &&
+          !card.textContent.includes("互动控件"),
+        "X 引用文章保持为带原帖链接的卡片，作者取主文",
+      );
+    },
   );
 
   // Logged-in X article nests <article data-testid="twitterArticleReadView"> inside an outer tweet <article>.

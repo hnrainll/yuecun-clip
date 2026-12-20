@@ -34,6 +34,9 @@ export function readingCss(scope: string): string {
     ${scope} figure { break-inside: avoid; }
     ${scope} figcaption { color: var(--reader-muted); font-size: 0.85em; margin-top: 0.5em; }
     ${scope} blockquote { padding-left: 1em; border-left: 3px solid var(--reader-border); color: var(--reader-muted); }
+    ${scope} .x-pdf-quoted-post { padding: 0.85em 1em; border: 1px solid var(--reader-border); border-radius: 10px; color: inherit; }
+    ${scope} .x-pdf-quoted-post :where(p, figure) { margin-bottom: 0.4em; }
+    ${scope} .x-pdf-quoted-post img { max-height: 12em; }
     ${scope} :where(pre, code) { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
     ${scope} pre { white-space: pre-wrap; tab-size: 4; padding: 0.85em; background: #8881; }
     ${scope} pre code { font-size: 1em; }

@@ -15,6 +15,8 @@ import { matchesSiteHost, X_META } from "./meta";
 import type { SiteAdapter } from "./types";
 
 const STATUS_PATH = /\/status(?:es)?\/(\d+)/;
+const QUOTED_POST =
+  '[data-slot="embedded-tweet-frame"], [data-testid="quoteTweet"], [role="link"]:not(article):has([data-testid="User-Name"]):has(a[href*="/status/"])';
 const SELECTORS = {
   articleView: '[data-testid="twitterArticleReadView"]',
   articleBody:
@@ -43,6 +45,16 @@ function classifyXImage(_image: HTMLImageElement, url: string): ImageKind {
 }
 
 export const xNormalizeOptions: ContentOptions = {
+  quoteSource(element) {
+    if (!element.matches(QUOTED_POST)) return undefined;
+    const permalink = Array.from(element.querySelectorAll<HTMLAnchorElement>("a[href]")).find(
+      (link) =>
+        matchesSiteHost(X_META, link.hostname) &&
+        STATUS_PATH.test(link.pathname) &&
+        !!link.textContent?.trim(),
+    );
+    return permalink?.href;
+  },
   shouldSkip(element) {
     return (
       element.hasAttribute("data-post-avatar") ||
@@ -95,7 +107,9 @@ function parseXTabTitle(raw: string): { author?: string; title?: string } {
 }
 
 function extractXAuthor(scope: ParentNode | null): string | undefined {
-  const name = scope?.querySelector<HTMLElement>(SELECTORS.author);
+  const name = Array.from(scope?.querySelectorAll<HTMLElement>(SELECTORS.author) ?? []).find(
+    (candidate) => !candidate.closest(QUOTED_POST),
+  );
   if (!name) return undefined;
   const lines = (name.innerText || name.textContent || "")
     .split("\n")

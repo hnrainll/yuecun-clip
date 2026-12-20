@@ -19,6 +19,7 @@ export interface ContentOptions {
   exclude?: HTMLElement;
   shouldSkip?: (element: HTMLElement) => boolean;
   classifyImage?: (image: HTMLImageElement, url: string) => ImageKind;
+  quoteSource?: (element: HTMLElement) => string | undefined;
 }
 
 export interface AssetCollector {
@@ -267,22 +268,28 @@ function copyNode(
     appendImage(parent, source, options);
     return;
   }
+  const quoteSource = options.quoteSource?.(source);
   const heading = source.tagName.match(/^H([1-6])$/);
   // Editors can style a layout container (div/section) as an inline wrapper around inline content.
   const inlineLayout =
     FLOW_TAGS.has(source.tagName) && /^(?:inline(?:[-\s]|$)|contents$)/.test(display);
-  const tag = heading
-    ? `h${Math.min(6, Number(heading[1]) + headingOffset)}`
-    : inlineLayout
-      ? "span"
-      : INLINE_TAGS.has(source.tagName) ||
-          BLOCK_TAGS.has(source.tagName) ||
-          FLOW_TAGS.has(source.tagName)
-        ? source.tagName.toLowerCase()
-        : computed && ["block", "flex", "grid", "flow-root"].includes(computed.display)
-          ? "div"
-          : "span";
+  const tag = quoteSource
+    ? "blockquote"
+    : heading
+      ? `h${Math.min(6, Number(heading[1]) + headingOffset)}`
+      : inlineLayout
+        ? "span"
+        : INLINE_TAGS.has(source.tagName) ||
+            BLOCK_TAGS.has(source.tagName) ||
+            FLOW_TAGS.has(source.tagName)
+          ? source.tagName.toLowerCase()
+          : computed && ["block", "flex", "grid", "flow-root"].includes(computed.display)
+            ? "div"
+            : "span";
   const target = document.createElement(tag);
+  if (quoteSource && /^https?:\/\//i.test(quoteSource)) {
+    target.setAttribute("cite", quoteSource);
+  }
   if (
     target instanceof HTMLAnchorElement &&
     source instanceof HTMLAnchorElement &&
@@ -366,7 +373,11 @@ function normalizeFlow(container: HTMLElement): void {
       if (child.tagName === "HR" || hasContent(child)) output.append(child);
     } else if (child.nodeName === "BR" && paragraph.lastChild?.nodeName === "BR") {
       flush();
-    } else if (child instanceof HTMLAnchorElement && child.querySelector(SEMANTIC_BLOCK_SELECTOR)) {
+    } else if (
+      child instanceof HTMLAnchorElement &&
+      (child.querySelector(SEMANTIC_BLOCK_SELECTOR) ||
+        (child.closest("blockquote[cite]") && child.querySelector("div")))
+    ) {
       // Links can wrap flow content when they sit outside the generated paragraph.
       flush();
       normalizeFlow(child);
@@ -649,7 +660,8 @@ function domContainerToBlocks(container: ParentNode, assets: AssetCollector): Bl
     }
     if (child.tagName === "BLOCKQUOTE") {
       const inner = domContainerToBlocks(child, assets);
-      if (inner.length > 0) blocks.push({ type: "blockquote", blocks: inner });
+      const sourceUrl = child.getAttribute("cite") || undefined;
+      if (inner.length > 0) blocks.push({ type: "blockquote", blocks: inner, sourceUrl });
       continue;
     }
     if (child.tagName === "PRE") {

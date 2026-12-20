@@ -77,6 +77,10 @@ function renderBlock(block: Block, doc: Document, options: DomRenderOptions): HT
     case "blockquote": {
       const quote = doc.createElement("blockquote");
       quote.append(renderBlocksToFragment(block.blocks, doc, options));
+      if (block.sourceUrl) {
+        quote.cite = block.sourceUrl;
+        quote.className = "x-pdf-quoted-post";
+      }
       return quote;
     }
     case "code": {
