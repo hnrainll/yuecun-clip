@@ -33,6 +33,25 @@ export function readingCss(scope: string): string {
     ${scope} img { display: block; max-width: 100%; width: auto; height: auto; margin: 0 auto; object-fit: contain; break-inside: avoid; }
     ${scope} figure { break-inside: avoid; }
     ${scope} figcaption { color: var(--reader-muted); font-size: 0.85em; margin-top: 0.5em; }
+    ${scope} a[href^="https://www.bilibili.com/video/"]:has(> figure > figcaption) {
+      display: block;
+      margin-bottom: 0.85em;
+      break-inside: avoid;
+    }
+    ${scope} a[href^="https://www.bilibili.com/video/"] > figure:has(> figcaption) {
+      margin: 0;
+      border: 1px solid var(--reader-border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    ${scope} a[href^="https://www.bilibili.com/video/"] > figure:has(> figcaption) > img {
+      width: 100%;
+    }
+    ${scope} a[href^="https://www.bilibili.com/video/"] > figure > figcaption {
+      margin: 0;
+      padding: 0.65em 0.85em;
+      color: inherit;
+    }
     ${scope} blockquote { padding-left: 1em; border-left: 3px solid var(--reader-border); color: var(--reader-muted); }
     ${scope} .x-pdf-quoted-post { padding: 0.85em 1em; border: 1px solid var(--reader-border); border-radius: 10px; color: inherit; font-size: 0.9em; }
     ${scope} .x-pdf-quoted-post :where(p, figure) { margin-bottom: 0.4em; }

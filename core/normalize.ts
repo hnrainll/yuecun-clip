@@ -16,8 +16,10 @@ export type ImageKind = "content" | "emoji" | "skip";
 export interface ContentOptions {
   preferLazyImages?: boolean;
   preserveWhitespace?: boolean;
+  preserveParagraphAlignment?: boolean;
   exclude?: HTMLElement;
   shouldSkip?: (element: HTMLElement) => boolean;
+  replaceElement?: (element: HTMLElement) => HTMLElement | undefined;
   classifyImage?: (image: HTMLImageElement, url: string) => ImageKind;
   quoteSource?: (element: HTMLElement) => string | undefined;
 }
@@ -264,6 +266,11 @@ function copyNode(
   const display = computed ? computed.display : source.style.display;
   const visibility = computed ? computed.visibility : source.style.visibility;
   if (display === "none" || visibility === "hidden") return;
+  const replacement = options.replaceElement?.(source);
+  if (replacement) {
+    copyNode(replacement, parent, options, headingOffset, parentStyle);
+    return;
+  }
   if (source instanceof HTMLImageElement) {
     appendImage(parent, source, options);
     return;
@@ -287,6 +294,9 @@ function copyNode(
             ? "div"
             : "span";
   const target = document.createElement(tag);
+  if (tag === "p" && options.preserveParagraphAlignment) {
+    target.style.textAlign = paragraphAlignment(source.style.textAlign) ?? "";
+  }
   if (quoteSource && /^https?:\/\//i.test(quoteSource)) {
     target.setAttribute("cite", quoteSource);
   }
@@ -347,10 +357,19 @@ function trimBreaks(element: HTMLElement): void {
   trimInlineEdge(element, false);
 }
 
+function paragraphAlignment(value: string): "center" | "right" | undefined {
+  return value === "center" || value === "right" ? value : undefined;
+}
+
 // Layout wrappers never own spacing. Only semantic blocks produced here do.
 function normalizeFlow(container: HTMLElement): void {
   const output = document.createDocumentFragment();
-  let paragraph = document.createElement("p");
+  const createParagraph = () => {
+    const paragraph = document.createElement("p");
+    paragraph.style.textAlign = container.style.textAlign;
+    return paragraph;
+  };
+  let paragraph = createParagraph();
   const flush = () => {
     trimBreaks(paragraph);
     if (hasContent(paragraph)) {
@@ -360,7 +379,7 @@ function normalizeFlow(container: HTMLElement): void {
         output.append(figure);
       } else output.append(paragraph);
     }
-    paragraph = document.createElement("p");
+    paragraph = createParagraph();
   };
   for (const child of Array.from(container.childNodes)) {
     if (child instanceof HTMLElement && FLOW_TAGS.has(child.tagName)) {
@@ -638,7 +657,9 @@ function domContainerToBlocks(container: ParentNode, assets: AssetCollector): Bl
     if (!(child instanceof HTMLElement)) continue;
     if (child.tagName === "P") {
       const children = domChildrenToInlines(child, assets);
-      if (children.length > 0) blocks.push({ type: "paragraph", children });
+      const align = paragraphAlignment(child.style.textAlign);
+      if (children.length > 0)
+        blocks.push({ type: "paragraph", children, ...(align && { align }) });
       continue;
     }
     const headingMatch = child.tagName.match(/^H([1-6])$/);

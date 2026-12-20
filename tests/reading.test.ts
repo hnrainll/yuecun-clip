@@ -36,6 +36,7 @@ interface CorpusEntry {
     images: string[];
     paragraphs?: { text: string; links: string[] }[];
     quotedPost?: { url: string; title: string };
+    videos?: { url: string; title: string; cover: string }[];
   };
   layout: {
     selector: string;
@@ -390,6 +391,59 @@ try {
     check(extractReadingDocument(document, biliUrl) === null, "B 站正文未加载时拒绝导出");
   });
 
+  // The player and GIF selectors and video identifiers come from the TapNow real page.
+  withMounted(
+    `<div class="bili-opus-view">
+      <div class="opus-module-title__text">AI动画上院线！</div>
+      <div class="opus-module-content">
+        <p style="text-align:center"><strong>wuhu专题</strong></p>
+        <div class="opus-para-pic center"><div class="opus-pic-view">
+          <div class="bili-dyn-pic"><div class="bili-dyn-pic__img"><img src="${PIXEL_DATA}"></div>
+            <span class="bili-dyn-pic__tag">动图</span>
+          </div>
+          <div class="opus-pic-view__caption">文|啊呜</div>
+        </div></div>
+        <p>视频前文</p>
+        <div class="opus-para-link-card"><div class="video-card video-card--player">
+          <div class="video-player-container" id="video-player-BV1saC1zcEJt" style="display:none"></div>
+          <div class="video-player-cover" style="background-image:url('http://i0.hdslb.com/bfs/archive/b97cefdcfdfa77597daa873c10ed2d7c68cc2bf7.jpg')">
+            <span class="video-player-duration">00:04/16:12</span>
+            <span class="video-player-stat">4743观看</span><span class="video-player-stat">1弹幕</span>
+            <div class="video-player-enter"><img src="${PIXEL_DATA}#play" alt="play"></div>
+          </div>
+          <div class="video-card-player-title">《疍家风云》 | AI 改变了动画人怎么拍电影？</div>
+        </div></div>
+        <p>视频后文</p>
+      </div></div>`,
+    () => {
+      const result = extractAndRender(new URL("https://www.bilibili.com/opus/1283397019024490497"));
+      const prose = result?.dom.querySelector(".x-pdf-body");
+      const card = prose?.querySelector<HTMLAnchorElement>(
+        'a[href="https://www.bilibili.com/video/BV1saC1zcEJt/"]',
+      );
+      const cover = "https://i0.hdslb.com/bfs/archive/b97cefdcfdfa77597daa873c10ed2d7c68cc2bf7.jpg";
+      check(
+        card?.querySelector("figure > img")?.getAttribute("src") === cover &&
+          card.querySelector("figure > figcaption")?.textContent ===
+            "《疍家风云》 | AI 改变了动画人怎么拍电影？" &&
+          card.previousElementSibling?.textContent === "视频前文" &&
+          card.nextElementSibling?.textContent === "视频后文" &&
+          result?.doc.assets.some((asset) => asset.url === cover) &&
+          prose?.querySelectorAll("img").length === 2 &&
+          !/00:04\/16:12|观看|弹幕/u.test(prose.textContent),
+        "B 站视频原位保留可点击封面和标题，播放器控件不进入正文",
+      );
+      const byline = prose?.querySelector<HTMLElement>("figure > figcaption > p");
+      check(
+        prose?.querySelector<HTMLElement>(":scope > p")?.style.textAlign === "center" &&
+          byline?.textContent === "文|啊呜" &&
+          byline.style.textAlign === "center" &&
+          !prose.textContent.includes("动图"),
+        "B 站保留来源段落居中和图片图注，动图角标不进入正文",
+      );
+    },
+  );
+
   // 9. X tweet and long article fixtures.
   withMounted(xTweetFixture(), () => {
     const tweetUrl = new URL("https://x.com/tester/status/123?s=20");
@@ -597,6 +651,13 @@ try {
           else image.removeAttribute("src");
           image.removeAttribute("data-snapshot-src");
         }
+        for (const cover of doc.querySelectorAll<HTMLElement>("[data-snapshot-cover]")) {
+          const address = cover.dataset.snapshotCover;
+          if (!address) continue;
+          if (cover.style.backgroundImage.startsWith('url("data:image/')) embedded.add(address);
+          cover.style.backgroundImage = `url("${address}")`;
+          cover.removeAttribute("data-snapshot-cover");
+        }
         check(
           expected.images.every((src) => embedded.has(src)),
           path + " 缺少内嵌正文图片",
@@ -678,6 +739,24 @@ try {
                 source.textContent === "查看原帖",
               url + " 引用原帖的封面、标题和链接应在同一个卡片内",
             );
+          }
+          if (expected.videos) {
+            const cards = Array.from(
+              body?.querySelectorAll<HTMLAnchorElement>(
+                'a[href^="https://www.bilibili.com/video/"]:has(> figure)',
+              ) ?? [],
+            );
+            check(cards.length === expected.videos.length, url + " 视频卡片数量");
+            expected.videos.forEach((video, index) => {
+              const card = cards[index];
+              check(
+                card?.href === video.url &&
+                  card.querySelector("figcaption")?.textContent ===
+                    video.title.replace(/[\t\r\n\f ]+/g, " ") &&
+                  card.querySelector("img")?.src === video.cover,
+                url + " 视频卡片应保留完整封面、标题及链接 " + video.url,
+              );
+            });
           }
           check(
             images.length === expected.images.length &&

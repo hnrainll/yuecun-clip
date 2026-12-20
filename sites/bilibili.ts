@@ -1,5 +1,6 @@
+import { canProxyImage } from "../core/assets";
 import { canonicalUrl, hasDomContent, readStructuredMetadata } from "../core/metadata";
-import type { ContentOptions } from "../core/normalize";
+import { imageUrl, type ContentOptions } from "../core/normalize";
 import { BILIBILI_META, matchesSiteHost } from "./meta";
 import type { SiteAdapter } from "./types";
 
@@ -7,8 +8,60 @@ function cleanBilibiliTitle(value: string): string {
   return value.replace(/\s*(?:[-–—|]\s*哔哩哔哩|_哔哩哔哩_bilibili)\s*$/, "").trim();
 }
 
+function videoCard(source: HTMLElement): HTMLElement {
+  const doc = source.ownerDocument;
+  const figure = doc.createElement("figure");
+  const id = source
+    .querySelector(".video-player-container")
+    ?.id.match(/^video-player-(BV[\da-z]{10}|av\d+)$/i)?.[1];
+  const title = source.querySelector(".video-card-player-title")?.textContent?.trim();
+  const cover = source
+    .querySelector<HTMLElement>(".video-player-cover")
+    ?.style.backgroundImage.match(/^url\("((?:https?:)?\/\/[^"]+)"\)$/)?.[1]
+    ?.replace(/^(?:https?:)?\/\//, "https://");
+  if (cover && canProxyImage("www.bilibili.com", cover)) {
+    const image = doc.createElement("img");
+    image.src = cover;
+    image.alt = title ? "" : "视频封面";
+    figure.append(image);
+  }
+  if (title || id) {
+    const caption = doc.createElement("figcaption");
+    caption.textContent = title || "观看视频";
+    figure.append(caption);
+  }
+  if (!id) return figure;
+  const link = doc.createElement("a");
+  link.href = `https://www.bilibili.com/video/${id}/`;
+  link.append(figure);
+  return link;
+}
+
 export const bilibiliNormalizeOptions: ContentOptions = {
   preferLazyImages: true,
+  preserveParagraphAlignment: true,
+  replaceElement(source) {
+    if (source.matches(".opus-para-link-card .video-card--player")) return videoCard(source);
+    if (!source.matches(".opus-para-pic .opus-pic-view")) return;
+    const caption = source.querySelector(".opus-pic-view__caption")?.textContent?.trim();
+    const image = source.querySelector("img");
+    if (!image || !caption) return;
+    const url = imageUrl(image, bilibiliNormalizeOptions);
+    if (!url) return;
+    const doc = source.ownerDocument;
+    const figure = doc.createElement("figure");
+    const figcaption = doc.createElement("figcaption");
+    const paragraph = doc.createElement("p");
+    paragraph.style.textAlign = "center";
+    paragraph.textContent = caption;
+    figcaption.append(paragraph);
+    const picture = doc.createElement("img");
+    picture.src = url;
+    picture.alt = image.alt;
+    figure.append(picture, figcaption);
+    return figure;
+  },
+  shouldSkip: (element) => element.matches(".opus-para-pic .bili-dyn-pic__tag"),
   classifyImage(image, url) {
     if (url.includes("/bfs/emote/") || image.classList.contains("bili-rich-text-emoji")) {
       return "emoji";

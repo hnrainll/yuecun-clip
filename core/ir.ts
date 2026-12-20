@@ -31,6 +31,7 @@ export type InlineNode =
 export interface ParagraphBlock {
   type: "paragraph";
   children: InlineNode[];
+  align?: "center" | "right";
 }
 
 export interface HeadingBlock {

@@ -99,6 +99,7 @@ function renderBlock(block: Block, doc: Document, options: DomRenderOptions): HT
   switch (block.type) {
     case "paragraph": {
       const p = doc.createElement("p");
+      if (block.align) p.style.textAlign = block.align;
       p.append(renderInlines(block.children, doc, options));
       return p;
     }
