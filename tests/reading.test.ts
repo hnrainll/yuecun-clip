@@ -34,6 +34,7 @@ interface CorpusEntry {
     publishedAt?: string;
     text: string;
     images: string[];
+    paragraphs?: { text: string; links: string[] }[];
   };
   layout: {
     selector: string;
@@ -639,12 +640,30 @@ try {
           check(corpusKind === expected.kind, url + " 文档类型");
           if (!reading || !result) return;
           const body = result.querySelector(".x-pdf-body, .x-pdf-tweet-text");
-          const text = body?.textContent?.replace(/\s|\u200b|\u200c|\u200d|\ufeff/gu, "") ?? "";
+          const compact = (text: string) => text.replace(/\s|\u200b|\u200c|\u200d|\ufeff/gu, "");
+          const text = compact(body?.textContent ?? "");
           const images = Array.from(body?.querySelectorAll("img") ?? [], (image) => image.src);
           check(
             !!expected.text && text === expected.text,
             url + " 全文不一致，预期 " + expected.text.length + "，实际 " + text.length,
           );
+          if (expected.paragraphs) {
+            const paragraphs = Array.from(body?.querySelectorAll("p") ?? []);
+            for (const [index, expectedParagraph] of expected.paragraphs.entries()) {
+              const match = paragraphs.some((paragraph) => {
+                if (compact(paragraph.textContent) !== expectedParagraph.text) return false;
+                const links = Array.from(
+                  paragraph.querySelectorAll<HTMLAnchorElement>("a[href]"),
+                  (link) => link.href,
+                );
+                return (
+                  links.length === expectedParagraph.links.length &&
+                  links.every((href, linkIndex) => href === expectedParagraph.links[linkIndex])
+                );
+              });
+              check(match, url + " 段落 " + (index + 1) + " 应保留完整文字和段内链接");
+            }
+          }
           check(
             images.length === expected.images.length &&
               images.every((src, index) => src === expected.images[index]),
@@ -932,6 +951,16 @@ try {
 
   const inlineSection = normalize(
     '<div>前文<section style="display:inline-block"><span>行内标签</span></section>后文</div><section style="display:inline-block;width:100%"><section>卡片第一段</section><section>卡片第二段</section></section>',
+  );
+  const inlineFlex = normalize(
+    '<div>前文<div style="display:inline-flex"><div><a href="https://example.com/a">甲</a></div><div><a href="https://example.com/b">乙</a></div></div>后文</div>' +
+      '<section style="display:inline-flex;flex-direction:column"><div>卡片第一段</div><div>卡片第二段</div></section>',
+  );
+  check(
+    Array.from(inlineFlex.querySelectorAll(":scope > p"), (p) => p.textContent).join("|") ===
+      "前文甲 乙后文|卡片第一段|卡片第二段" &&
+      inlineFlex.querySelectorAll("p:first-child > a[href]").length === 2,
+    "横排 inline-flex 保留段内链接，纵排 inline-flex 保留独立段落",
   );
   check(
     Array.from(inlineSection.querySelectorAll(":scope > p"), (p) => p.textContent).join("|") ===

@@ -304,11 +304,14 @@ function copyNode(
     copyNode(child, target, childOptions, headingOffset, currentStyle);
   }
   emphasis(source, target, computed !== null, currentStyle, parentStyle);
+  const horizontalInlineFlex =
+    (display === "inline-flex" || display === "inline flex") &&
+    !(computed ?? source.style).flexDirection.startsWith("column");
   if (
     inlineLayout &&
     display !== "contents" &&
     !target.querySelector(SEMANTIC_BLOCK_SELECTOR) &&
-    !hasMultipleFlowChildren(target)
+    (horizontalInlineFlex || !hasMultipleFlowChildren(target))
   ) {
     flattenToInline(target);
   }
