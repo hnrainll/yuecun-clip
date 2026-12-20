@@ -268,15 +268,19 @@ function copyNode(
     return;
   }
   const heading = source.tagName.match(/^H([1-6])$/);
+  // Editors can style a layout div as an inline wrapper around a text link.
+  const inlineLayout = source.tagName === "DIV" && /^(?:inline(?:[-\s]|$)|contents$)/.test(display);
   const tag = heading
     ? `h${Math.min(6, Number(heading[1]) + headingOffset)}`
-    : INLINE_TAGS.has(source.tagName) ||
-        BLOCK_TAGS.has(source.tagName) ||
-        FLOW_TAGS.has(source.tagName)
-      ? source.tagName.toLowerCase()
-      : computed && ["block", "flex", "grid", "flow-root"].includes(computed.display)
-        ? "div"
-        : "span";
+    : inlineLayout
+      ? "span"
+      : INLINE_TAGS.has(source.tagName) ||
+          BLOCK_TAGS.has(source.tagName) ||
+          FLOW_TAGS.has(source.tagName)
+        ? source.tagName.toLowerCase()
+        : computed && ["block", "flex", "grid", "flow-root"].includes(computed.display)
+          ? "div"
+          : "span";
   const target = document.createElement(tag);
   if (
     target instanceof HTMLAnchorElement &&
@@ -299,6 +303,9 @@ function copyNode(
     copyNode(child, target, childOptions, headingOffset, currentStyle);
   }
   emphasis(source, target, computed !== null, currentStyle, parentStyle);
+  if (inlineLayout && display !== "contents" && !target.querySelector(SEMANTIC_BLOCK_SELECTOR)) {
+    flattenToInline(target);
+  }
   // Drop inert inline wrappers, including all original classes, spacing and fixed sizes.
   if (tag === "span") parent.append(...target.childNodes);
   else if (hasContent(target) || tag === "br" || tag === "hr") parent.append(target);

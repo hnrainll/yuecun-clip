@@ -17,6 +17,8 @@ const HTML_CSS = `
     border-radius: 16px;
   }
   ${readingCss(".article")}
+  .article > h1 { margin-bottom: 0.55em; }
+  .article > .x-pdf-meta { margin-bottom: 1.15em; }
   @media (max-width: 700px) {
     body { background: #fff; }
     .article { width: 100%; margin: 0; padding: 26px 20px 42px; border: 0; border-radius: 0; }

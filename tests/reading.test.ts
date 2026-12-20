@@ -890,6 +890,29 @@ try {
     "链接内列表保留链接与列表结构，同时移除布局 div",
   );
 
+  withMounted(
+    `<style>.inline-reference { display: inline-flex }</style>
+      <main><article data-testid="twitterArticleReadView">
+        <h1>测试长文</h1>
+        <div data-testid="twitterArticleRichTextView">
+          <div>作者（<div style="display:inline"><a href="https://example.com/author">@作者</a></div>） · <div class="inline-reference"><div><a href="https://example.com/original">查看原文</a></div></div></div>
+          <div>正文开头，<div style="display:contents"><a href="https://example.com/model">Claude Opus 4.5</a></div>，接着写正文。</div>
+        </div>
+      </article></main>`,
+    () => {
+      const result = extractAndRender(new URL("https://x.com/i/articles/inline-references"));
+      const paragraphs = Array.from(result?.dom.querySelectorAll(".x-pdf-body > p") ?? []);
+      check(
+        paragraphs.map((p) => p.textContent).join("|") ===
+          "作者（@作者） · 查看原文|正文开头，Claude Opus 4.5，接着写正文。" &&
+          paragraphs[0]?.querySelectorAll(":scope > a[href]").length === 2 &&
+          paragraphs[1]?.querySelector<HTMLAnchorElement>(":scope > a")?.href ===
+            "https://example.com/model",
+        "X 长文的作者链接和正文链接保留在原段落中",
+      );
+    },
+  );
+
   // Logged-in X article nests <article data-testid="twitterArticleReadView"> inside an outer tweet <article>.
   withMounted(xLoggedInArticleFixture(), () => {
     const url = new URL("https://x.com/author/status/888");
