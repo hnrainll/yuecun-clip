@@ -282,7 +282,13 @@ function copyNode(
   if (display === "none" || visibility === "hidden") return;
   const replacement = options.replaceElement?.(source);
   if (replacement) {
-    copyNode(replacement, parent, options, headingOffset, parentStyle);
+    copyNode(
+      replacement,
+      parent,
+      { ...options, replaceElement: undefined },
+      headingOffset,
+      parentStyle,
+    );
     return;
   }
   if (source instanceof HTMLImageElement) {

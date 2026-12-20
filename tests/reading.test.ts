@@ -266,6 +266,21 @@ try {
   }
 
   // 4. Task 4: normalize.ts itself is site-agnostic without injected hooks.
+  let replaceCount = 0;
+  const selfReplacing = normalize('<p><span data-card="1">旧文本</span></p>', {
+    replaceElement(element) {
+      if (!element.hasAttribute("data-card")) return undefined;
+      replaceCount += 1;
+      const next = document.createElement("span");
+      next.setAttribute("data-card", "1");
+      next.textContent = "替换后文本";
+      return next;
+    },
+  });
+  check(
+    replaceCount === 1 && selfReplacing.textContent === "替换后文本",
+    "replaceElement 不会对替换产物重复递归触发",
+  );
   const rawXLike = normalize(
     `<div data-testid="like">保留文本</div><img src="${PIXEL_DATA}#/profile_images/1.png" alt="a"><img src="${PIXEL_DATA}#/emoji/1.png" alt="e">`,
   );
@@ -524,9 +539,10 @@ try {
             card.querySelector("figcaption strong")?.textContent === title &&
             card.querySelector("figcaption")?.textContent === `UP主的推荐${title}¥599起去看看` &&
             card.querySelector("a")?.href === href &&
+            !container.querySelector("[data-yuecun-goods-href]") &&
             card.previousElementSibling?.textContent === "推荐前文" &&
             card.nextElementSibling?.textContent === "推荐后文",
-          "B 站商品卡在原文位置保留图片、完整商品名、价格和实际购买页链接",
+          "B 站商品卡在原文位置保留图片、完整商品名、价格、购买页链接并清理临时属性",
         );
         product.jump_url = "javascript:alert(1)";
         const withoutLink = extractAndRender(url)?.dom.querySelector(

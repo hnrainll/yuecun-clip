@@ -5,6 +5,17 @@ import { BILIBILI_GOODS_LINK_ATTR, BILIBILI_GOODS_LINK_EVENT } from "./bilibili-
 import { BILIBILI_META, matchesSiteHost } from "./meta";
 import type { SiteAdapter } from "./types";
 
+function parseSafeHttpUrl(value: string | null | undefined): URL | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
 function cleanBilibiliTitle(value: string): string {
   return value.replace(/\s*(?:[-–—|]\s*哔哩哔哩|_哔哩哔哩_bilibili)\s*$/, "").trim();
 }
@@ -74,8 +85,9 @@ function goodsCard(source: HTMLElement): HTMLElement | undefined {
   }
   source.dispatchEvent(new Event(BILIBILI_GOODS_LINK_EVENT, { bubbles: true }));
   const href = item.getAttribute(BILIBILI_GOODS_LINK_ATTR);
-  const url = href ? URL.parse(href) : null;
-  if (url && /^https?:$/.test(url.protocol) && !url.username && !url.password) {
+  item.removeAttribute(BILIBILI_GOODS_LINK_ATTR);
+  const url = parseSafeHttpUrl(href);
+  if (url) {
     const action = doc.createElement("p");
     const link = doc.createElement("a");
     link.href = url.href;
@@ -93,13 +105,8 @@ function paragraphUrl(source: HTMLElement): HTMLAnchorElement | undefined {
   if (source.childNodes.length !== 1 || source.firstChild?.nodeType !== Node.TEXT_NODE) return;
   const text = source.textContent ?? "";
   if (!/^https?:\/\/\S+$/i.test(text)) return;
-  let url: URL;
-  try {
-    url = new URL(text);
-  } catch {
-    return;
-  }
-  if (url.username || url.password) return;
+  const url = parseSafeHttpUrl(text);
+  if (!url) return;
   const link = source.ownerDocument.createElement("a");
   link.href = url.href;
   link.textContent = text;
