@@ -37,12 +37,31 @@ function videoCard(source: HTMLElement): HTMLElement {
   return link;
 }
 
+function paragraphUrl(source: HTMLElement): HTMLAnchorElement | undefined {
+  if (source.tagName !== "SPAN" || !source.closest("p") || source.closest("a")) return;
+  if (source.childNodes.length !== 1 || source.firstChild?.nodeType !== Node.TEXT_NODE) return;
+  const text = source.textContent ?? "";
+  if (!/^https?:\/\/\S+$/i.test(text)) return;
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return;
+  }
+  if (url.username || url.password) return;
+  const link = source.ownerDocument.createElement("a");
+  link.href = url.href;
+  link.textContent = text;
+  return link;
+}
+
 export const bilibiliNormalizeOptions: ContentOptions = {
   preferLazyImages: true,
   preserveParagraphAlignment: true,
+  preserveRenderedLineBreaks: true,
   replaceElement(source) {
     if (source.matches(".opus-para-link-card .video-card--player")) return videoCard(source);
-    if (!source.matches(".opus-para-pic .opus-pic-view")) return;
+    if (!source.matches(".opus-para-pic .opus-pic-view")) return paragraphUrl(source);
     const caption = source.querySelector(".opus-pic-view__caption")?.textContent?.trim();
     const image = source.querySelector("img");
     if (!image || !caption) return;

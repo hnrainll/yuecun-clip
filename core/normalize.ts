@@ -17,6 +17,7 @@ export interface ContentOptions {
   preferLazyImages?: boolean;
   preserveWhitespace?: boolean;
   preserveParagraphAlignment?: boolean;
+  preserveRenderedLineBreaks?: boolean;
   exclude?: HTMLElement;
   shouldSkip?: (element: HTMLElement) => boolean;
   replaceElement?: (element: HTMLElement) => HTMLElement | undefined;
@@ -50,9 +51,14 @@ export function createAssetCollector(): AssetCollector {
 interface InheritedStyle {
   fontWeight: number;
   fontStyle: string;
+  keepsNewlines: boolean;
 }
 
-const DEFAULT_STYLE: InheritedStyle = { fontWeight: 400, fontStyle: "normal" };
+const DEFAULT_STYLE: InheritedStyle = {
+  fontWeight: 400,
+  fontStyle: "normal",
+  keepsNewlines: false,
+};
 
 const SKIP_TAGS = new Set([
   "BUTTON",
@@ -218,6 +224,7 @@ function readInheritedStyle(style: CSSStyleDeclaration | null): InheritedStyle {
   return {
     fontWeight: parseFontWeight(style?.fontWeight),
     fontStyle: style?.fontStyle || "normal",
+    keepsNewlines: /^(?:pre|pre-wrap|pre-line|break-spaces)$/.test(style?.whiteSpace ?? ""),
   };
 }
 
@@ -246,11 +253,18 @@ function copyNode(
 ): void {
   if (source.nodeType === Node.TEXT_NODE) {
     const text = source.textContent || "";
-    parent.append(
-      document.createTextNode(
-        options.preserveWhitespace ? text : text.replace(/[\t\r\n\f ]+/g, " "),
-      ),
-    );
+    if (options.preserveWhitespace) {
+      parent.append(text);
+      return;
+    }
+    const lines =
+      options.preserveRenderedLineBreaks && parentStyle.keepsNewlines
+        ? text.split(/\r\n?|\n/)
+        : [text];
+    lines.forEach((line, index) => {
+      if (index > 0) parent.append(document.createElement("br"));
+      if (line) parent.append(line.replace(/[\t\r\n\f ]+/g, " "));
+    });
     return;
   }
   if (!(source instanceof HTMLElement)) return;

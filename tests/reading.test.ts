@@ -34,7 +34,7 @@ interface CorpusEntry {
     publishedAt?: string;
     text: string;
     images: string[];
-    paragraphs?: { text: string; links: string[] }[];
+    paragraphs?: { text: string; links: string[]; lineBreaks?: number }[];
     quotedPost?: { url: string; title: string };
     videos?: { url: string; title: string; cover: string }[];
   };
@@ -444,6 +444,41 @@ try {
     },
   );
 
+  // The paragraph and URL styling come from the NVIDIA Bilibili article.
+  withMounted(
+    `<div class="bili-opus-view">
+      <div class="opus-module-title__text">NVIDIA 推动无线网络成为物理 AI 平台</div>
+      <div class="opus-module-content" style="white-space:pre-wrap">
+        <p style="text-align:center"><span>阅读所有 NVIDIA GTC 华盛顿特区公告</span><span>\n</span><span>(</span><span style="color:var(--Bl5, #6188ff)">https://blogs.nvidia.cn/blog/gtc-washington-dc-2026-news/</span><span>)</span></p>
+        <p><span style="white-space:normal">普通\n换行</span></p>
+        <p><span>javascript:alert(1)</span> <a href="https://example.org/"><span>https://example.com/</span></a></p>
+      </div>
+    </div>`,
+    () => {
+      const result = extractAndRender(new URL("https://www.bilibili.com/opus/1283224176711172144"));
+      const paragraphs = result?.dom.querySelectorAll<HTMLParagraphElement>(".x-pdf-body > p");
+      const announcement = paragraphs?.[0];
+      const link = announcement?.querySelector("a");
+      const url = "https://blogs.nvidia.cn/blog/gtc-washington-dc-2026-news/";
+      check(
+        announcement?.style.textAlign === "center" &&
+          announcement.querySelectorAll("br").length === 1 &&
+          announcement.querySelector("br")?.nextSibling?.textContent === "(" &&
+          link?.href === url &&
+          link.textContent === url &&
+          link.nextSibling?.textContent === ")",
+        "B 站公告保留居中和网址前的原始换行，网址可以跳转且括号留在链接外",
+      );
+      check(
+        paragraphs?.[1]?.textContent === "普通 换行" &&
+          !paragraphs[1].querySelector("br") &&
+          paragraphs[2]?.querySelectorAll("a").length === 1 &&
+          paragraphs[2].querySelector("a")?.href === "https://example.org/",
+        "B 站保留普通空白和现有链接，脚本地址保持为文本",
+      );
+    },
+  );
+
   // 9. X tweet and long article fixtures.
   withMounted(xTweetFixture(), () => {
     const tweetUrl = new URL("https://x.com/tester/status/123?s=20");
@@ -716,6 +751,12 @@ try {
             for (const [index, expectedParagraph] of expected.paragraphs.entries()) {
               const match = paragraphs.some((paragraph) => {
                 if (compact(paragraph.textContent) !== expectedParagraph.text) return false;
+                if (
+                  expectedParagraph.lineBreaks !== undefined &&
+                  paragraph.querySelectorAll("br").length !== expectedParagraph.lineBreaks
+                ) {
+                  return false;
+                }
                 const links = Array.from(
                   paragraph.querySelectorAll<HTMLAnchorElement>("a[href]"),
                   (link) => link.href,
