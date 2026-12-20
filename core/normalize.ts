@@ -58,6 +58,7 @@ interface InheritedStyle {
   baseFontSize?: number;
   color?: TextColor;
   fontScale?: number;
+  codeBaseColor?: string;
 }
 
 const DEFAULT_STYLE: InheritedStyle = {
@@ -369,7 +370,6 @@ function copyNode(
       target.style.backgroundColor = background;
       target.style.color = codeStyle?.color || computed.color;
     }
-    if (source.dataset.tool === "mdnice编辑器") target.dataset.codeIndent = "spaces";
   }
   if (tag === "p" && options.preserveParagraphAlignment) {
     target.style.textAlign = paragraphAlignment(source.style.textAlign) ?? "";
@@ -400,7 +400,17 @@ function copyNode(
   const currentStyle = computed ? readInheritedStyle(computed) : parentStyle;
   if (computed && options.preserveAuthorTypography) {
     currentStyle.baseFontSize = parentStyle.baseFontSize;
-    currentStyle.color = source.style.color ? accentColor(computed.color) : parentStyle.color;
+    if (tag === "pre") {
+      const code = source.querySelector(":scope > code");
+      currentStyle.codeBaseColor = (code && getComputedStyle(code).color) || computed.color;
+      currentStyle.color = undefined;
+    } else if (parentStyle.codeBaseColor) {
+      currentStyle.codeBaseColor = parentStyle.codeBaseColor;
+      currentStyle.color =
+        computed.color !== parentStyle.codeBaseColor ? accentColor(computed.color) : undefined;
+    } else {
+      currentStyle.color = source.style.color ? accentColor(computed.color) : parentStyle.color;
+    }
     currentStyle.fontScale = parentStyle.fontScale;
     if (source.style.fontSize && currentStyle.baseFontSize) {
       const scale = Number.parseFloat(computed.fontSize) / currentStyle.baseFontSize;
@@ -765,7 +775,7 @@ function domCodeToBlock(pre: HTMLElement): CodeBlock | null {
       const text = node.nodeName === "BR" ? "\n" : node.textContent || "";
       if (text) {
         runs.push({
-          text: pre.dataset.codeIndent === "spaces" ? text.replaceAll("\u00a0", " ") : text,
+          text: text.replaceAll("\u00a0", " "),
           color,
         });
       }
@@ -801,12 +811,13 @@ function domContainerToBlocks(container: ParentNode, assets: AssetCollector): Bl
     const headingMatch = child.tagName.match(/^H([1-6])$/);
     if (headingMatch) {
       const children = domChildrenToInlines(child, assets);
+      const align = paragraphAlignment(child.style.textAlign);
       if (children.length > 0) {
         blocks.push({
           type: "heading",
           level: Number(headingMatch[1]) as 1 | 2 | 3 | 4 | 5 | 6,
           children,
-          align: paragraphAlignment(child.style.textAlign),
+          ...(align && { align }),
         });
       }
       continue;
@@ -819,7 +830,8 @@ function domContainerToBlocks(container: ParentNode, assets: AssetCollector): Bl
     if (child.tagName === "BLOCKQUOTE") {
       const inner = domContainerToBlocks(child, assets);
       const sourceUrl = child.getAttribute("cite") || undefined;
-      if (inner.length > 0) blocks.push({ type: "blockquote", blocks: inner, sourceUrl });
+      if (inner.length > 0)
+        blocks.push({ type: "blockquote", blocks: inner, ...(sourceUrl && { sourceUrl }) });
       continue;
     }
     if (child.tagName === "PRE") {

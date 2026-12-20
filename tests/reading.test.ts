@@ -485,6 +485,25 @@ try {
     },
   );
 
+  // Class-based syntax highlighting and NBSP indentation work without editor-specific attributes.
+  withMounted(
+    `<style>.wx-code { background: #282c34; color: #abb2bf; } .wx-kw { color: #c678dd; }</style>
+    <h1 id="activity-name">类高亮代码</h1><div id="js_content">
+      <pre><code class="wx-code"><span class="wx-kw">const</span>&nbsp;x&nbsp;=&nbsp;1;<br>&nbsp;&nbsp;return&nbsp;x;</code></pre>
+    </div>`,
+    () => {
+      const pre = extractAndRender(
+        new URL("https://mp.weixin.qq.com/s/class-code-highlight"),
+      )?.dom.querySelector("pre");
+      check(
+        pre?.textContent === "const x = 1;\n  return x;" &&
+          pre.style.backgroundColor === "rgb(40, 44, 52)" &&
+          pre.querySelector<HTMLSpanElement>("code span")?.style.color === "rgb(198, 120, 221)",
+        "无编辑器标记的代码块同样把 NBSP 转为普通空格并保留 CSS 类语法高亮",
+      );
+    },
+  );
+
   // 8. Bilibili adapter fixture.
   withMounted(bilibiliOpusFixture(), (container) => {
     const biliUrl = new URL("https://www.bilibili.com/opus/1275777317582405632?spm_id_from=test");
