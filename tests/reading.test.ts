@@ -485,23 +485,38 @@ try {
     },
   );
 
-  // Class-based syntax highlighting and NBSP indentation work without editor-specific attributes.
+  // Code with CSS classes retains neutral token colors and literal non-breaking spaces.
   withMounted(
-    `<style>.wx-code { background: #282c34; color: #abb2bf; } .wx-kw { color: #c678dd; }</style>
+    `<style>.wx-code { background: #282c34; color: #abb2bf; } .wx-kw { color: #c678dd; } .wx-comment { color: #999; }</style>
     <h1 id="activity-name">类高亮代码</h1><div id="js_content">
-      <pre><code class="wx-code"><span class="wx-kw">const</span>&nbsp;x&nbsp;=&nbsp;1;<br>&nbsp;&nbsp;return&nbsp;x;</code></pre>
+      <pre><code class="wx-code"><span class="wx-kw">const</span> label = "a&nbsp;b";<br><span class="wx-comment">// note</span></code></pre>
     </div>`,
     () => {
       const pre = extractAndRender(
         new URL("https://mp.weixin.qq.com/s/class-code-highlight"),
       )?.dom.querySelector("pre");
       check(
-        pre?.textContent === "const x = 1;\n  return x;" &&
-          pre.style.backgroundColor === "rgb(40, 44, 52)" &&
-          pre.querySelector<HTMLSpanElement>("code span")?.style.color === "rgb(198, 120, 221)",
-        "无编辑器标记的代码块同样把 NBSP 转为普通空格并保留 CSS 类语法高亮",
+        pre?.textContent === 'const label = "a\u00a0b";\n// note',
+        "微信普通代码保留字符串里的不换行空格",
+      );
+      const tokens = Array.from(pre?.querySelectorAll<HTMLSpanElement>("code span") ?? []);
+      check(
+        pre?.style.backgroundColor === "rgb(40, 44, 52)" &&
+          tokens.some(
+            (token) => token.textContent === "const" && token.style.color === "rgb(198, 120, 221)",
+          ) &&
+          tokens.some(
+            (token) =>
+              token.textContent === "// note" && token.style.color === "rgb(153, 153, 153)",
+          ),
+        "微信代码保留 CSS 类设置的彩色关键字和灰色注释",
       );
     },
+  );
+  check(
+    normalize('<pre><code>label = "a&nbsp;b";</code></pre>').querySelector("pre")?.textContent ===
+      'label = "a\u00a0b";',
+    "通用代码提取保留字符串里的不换行空格",
   );
 
   // 8. Bilibili adapter fixture.

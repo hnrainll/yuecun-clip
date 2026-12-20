@@ -7,6 +7,7 @@ export const wechatNormalizeOptions: ContentOptions = {
   preferLazyImages: true,
   preserveAuthorTypography: true,
   preserveRenderedLineBreaks: true,
+  usesNbspForCodeSpacing: (pre) => pre.dataset.tool === "mdnice编辑器",
   shouldSkip(element) {
     return element.matches(
       "#js_image_content > .rich_media_title, #js_image_content > .rich_media_meta_list",

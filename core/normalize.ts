@@ -23,6 +23,7 @@ export interface ContentOptions {
   preserveAuthorTypography?: boolean;
   exclude?: HTMLElement;
   shouldSkip?: (element: HTMLElement) => boolean;
+  usesNbspForCodeSpacing?: (element: HTMLElement) => boolean;
   replaceElement?: (element: HTMLElement) => HTMLElement | undefined;
   classifyImage?: (image: HTMLImageElement, url: string) => ImageKind;
   quoteSource?: (element: HTMLElement) => string | undefined;
@@ -359,6 +360,9 @@ function copyNode(
   const target = document.createElement(tag);
   if (tag === "figure" && source.dataset.layout === "thumbnail")
     target.dataset.layout = "thumbnail";
+  if (tag === "pre" && options.usesNbspForCodeSpacing?.(source)) {
+    target.dataset.codeIndent = "spaces";
+  }
   if (tag === "pre" && computed && options.preserveAuthorTypography) {
     const code = source.querySelector(":scope > code");
     const codeStyle = code && getComputedStyle(code);
@@ -407,7 +411,7 @@ function copyNode(
     } else if (parentStyle.codeBaseColor) {
       currentStyle.codeBaseColor = parentStyle.codeBaseColor;
       currentStyle.color =
-        computed.color !== parentStyle.codeBaseColor ? accentColor(computed.color) : undefined;
+        computed.color !== parentStyle.codeBaseColor ? solidColor(computed.color) : undefined;
     } else {
       currentStyle.color = source.style.color ? accentColor(computed.color) : parentStyle.color;
     }
@@ -770,12 +774,13 @@ function domListToBlock(list: HTMLElement, assets: AssetCollector): Block | null
 
 function domCodeToBlock(pre: HTMLElement): CodeBlock | null {
   const runs: NonNullable<CodeBlock["runs"]> = [];
+  const normalizeNbsp = pre.dataset.codeIndent === "spaces";
   const visit = (node: Node, color?: TextColor): void => {
     if (node.nodeType === Node.TEXT_NODE || node.nodeName === "BR") {
       const text = node.nodeName === "BR" ? "\n" : node.textContent || "";
       if (text) {
         runs.push({
-          text: text.replaceAll("\u00a0", " "),
+          text: normalizeNbsp ? text.replaceAll("\u00a0", " ") : text,
           color,
         });
       }
