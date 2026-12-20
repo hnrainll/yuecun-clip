@@ -1094,6 +1094,54 @@ try {
     },
   );
 
+  const markerlessQuoteHeader = `
+    <div data-testid="User-Name">引用者</div>
+    <a href="https://x.com/quoted/status/123">Aug 9</a>`;
+  const markerlessQuotePage = (body: string) =>
+    `<main><article data-testid="twitterArticleReadView">
+      <h1>测试长文</h1><div data-article-part="body">${body}<p>正文结束</p></div>
+    </article></main>`;
+
+  withMounted(
+    markerlessQuotePage(`
+      <div><div>${markerlessQuoteHeader}</div><p>主文的下一段</p></div>
+      <section><div>${markerlessQuoteHeader}</div><p>无标题的小节正文</p></section>`),
+    () => {
+      const result = extractAndRender(new URL("https://x.com/author/status/456"));
+      const body = result?.dom.querySelector(".x-pdf-body");
+      const paragraphs = Array.from(body?.querySelectorAll(":scope > p") ?? []);
+      check(
+        !!body &&
+          !body.querySelector(".x-pdf-quoted-post") &&
+          paragraphs.some((p) => p.textContent === "主文的下一段") &&
+          paragraphs.some((p) => p.textContent === "无标题的小节正文") &&
+          !!body.querySelector('a[href="https://x.com/quoted/status/123"]'),
+        "无标记引用的署名和原帖链接不会把相邻主文段落归入卡片",
+      );
+    },
+  );
+
+  withMounted(
+    markerlessQuotePage(`
+      <div><div>${markerlessQuoteHeader}
+        <span hidden>隐藏辅助标签</span>
+        <span aria-hidden="true">无障碍隐藏标签</span>
+        <span style="display:none"><span>隐藏子节点</span></span>
+        <button>互动控件</button>
+      </div><div>引用推文正文</div></div>`),
+    () => {
+      const result = extractAndRender(new URL("https://x.com/author/status/456"));
+      const card = result?.dom.querySelector<HTMLQuoteElement>(".x-pdf-quoted-post");
+      check(
+        card?.cite === "https://x.com/quoted/status/123" &&
+          card.textContent.includes("引用推文正文") &&
+          !/隐藏|互动控件/.test(card.textContent) &&
+          card.nextElementSibling?.textContent === "正文结束",
+        "隐藏标签和互动按钮不会让无标记引用只框住署名栏",
+      );
+    },
+  );
+
   // Logged-in X article nests <article data-testid="twitterArticleReadView"> inside an outer tweet <article>.
   withMounted(xLoggedInArticleFixture(), () => {
     const url = new URL("https://x.com/author/status/888");

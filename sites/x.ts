@@ -124,6 +124,7 @@ function extractXAuthor(
 }
 
 const QUOTE_HEADING_SELECTOR = "h1, h2, h3, h4, h5, h6";
+const QUOTE_PROSE_BOUNDARY = "p, section, article, [data-block], .longform-unstyled";
 const MAX_QUOTE_HEADER_DEPTH = 6;
 const MAX_QUOTE_CARD_DEPTH = 3;
 
@@ -144,29 +145,27 @@ function findStatusPermalink(container: HTMLElement): HTMLAnchorElement | undefi
   );
 }
 
-function hasQuoteBodyOutside(container: HTMLElement, excluded: readonly HTMLElement[]): boolean {
-  const isExcluded = (node: Node): boolean =>
-    excluded.some((element) => element === node || element.contains(node));
-  const hasContentImg = Array.from(container.querySelectorAll<HTMLImageElement>("img")).some(
-    (img) => {
-      if (isExcluded(img) || img.closest('[data-post-avatar], [data-testid="Tweet-User-Avatar"]')) {
-        return false;
-      }
-      const url = resolveImageUrl(img, xNormalizeOptions);
-      return !!url && classifyXImage(img, url) === "content";
-    },
-  );
-  if (hasContentImg) return true;
-  const walker = container.ownerDocument.createTreeWalker(container, NodeFilter.SHOW_TEXT);
-  let current = walker.nextNode();
-  while (current) {
-    if (!isExcluded(current)) {
-      const cleaned = (current.textContent || "").replace(/[\s·•|,/\\:-]+/g, "");
-      if (cleaned.length > 0) return true;
-    }
-    current = walker.nextNode();
+function hasQuoteBody(node: Node, excluded: readonly HTMLElement[] = []): boolean {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return !!node.textContent?.replace(/[\s·•|,/\\:-]+/g, "");
   }
-  return false;
+  if (
+    !(node instanceof HTMLElement) ||
+    excluded.includes(node) ||
+    node.hidden ||
+    node.getAttribute("aria-hidden") === "true" ||
+    node.matches('button, script, style, template, [data-testid="Tweet-User-Avatar"]') ||
+    xNormalizeOptions.shouldSkip?.(node)
+  ) {
+    return false;
+  }
+  const { display, visibility } = getComputedStyle(node);
+  if (display === "none" || visibility === "hidden") return false;
+  if (node instanceof HTMLImageElement) {
+    const url = resolveImageUrl(node, xNormalizeOptions);
+    return !!url && classifyXImage(node, url) === "content";
+  }
+  return Array.from(node.childNodes).some((child) => hasQuoteBody(child, excluded));
 }
 
 function findUnmarkedArticleQuotes(prose: HTMLElement): Map<HTMLElement, string> {
@@ -191,16 +190,38 @@ function findUnmarkedArticleQuotes(prose: HTMLElement): Map<HTMLElement, string>
     // Step 2: if the smallest wrapper only holds byline + permalink, climb up to include
     // the sibling card body without crossing into surrounding article sections.
     let card: HTMLElement | null = header;
-    if (!hasQuoteBodyOutside(header, [author, permalink])) {
-      let ancestor = header.parentElement;
+    if (!hasQuoteBody(header, [author, permalink])) {
       card = null;
-      for (let depth = 0; ancestor && ancestor !== prose && depth < MAX_QUOTE_CARD_DEPTH; depth++) {
-        if (!isValidQuoteCandidate(ancestor)) break;
-        if (hasQuoteBodyOutside(ancestor, [header])) {
-          card = ancestor;
+      let branch = header;
+      for (let depth = 0; depth < MAX_QUOTE_CARD_DEPTH; depth++) {
+        const ancestor = branch.parentElement;
+        if (
+          !ancestor ||
+          ancestor === prose ||
+          ancestor.matches(QUOTE_PROSE_BOUNDARY) ||
+          !isValidQuoteCandidate(ancestor)
+        ) {
           break;
         }
-        ancestor = ancestor.parentElement;
+        const siblings = Array.from(ancestor.childNodes).filter(
+          (node) => node !== branch && hasQuoteBody(node),
+        );
+        if (siblings.length === 0) {
+          branch = ancestor;
+          continue;
+        }
+        const [body] = siblings;
+        // A markerless card can have a separate preview wrapper. Standalone paragraphs
+        // and neighboring prose blocks do not establish that they belong to the quote.
+        if (
+          siblings.length === 1 &&
+          body instanceof HTMLElement &&
+          (body.tagName === "DIV" || body.matches(SELECTORS.tweetBody)) &&
+          !body.matches(QUOTE_PROSE_BOUNDARY)
+        ) {
+          card = ancestor;
+        }
+        break;
       }
     }
     if (card && !quotes.has(card)) {
