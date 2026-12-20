@@ -268,8 +268,9 @@ function copyNode(
     return;
   }
   const heading = source.tagName.match(/^H([1-6])$/);
-  // Editors can style a layout div as an inline wrapper around a text link.
-  const inlineLayout = source.tagName === "DIV" && /^(?:inline(?:[-\s]|$)|contents$)/.test(display);
+  // Editors can style a layout container (div/section) as an inline wrapper around inline content.
+  const inlineLayout =
+    FLOW_TAGS.has(source.tagName) && /^(?:inline(?:[-\s]|$)|contents$)/.test(display);
   const tag = heading
     ? `h${Math.min(6, Number(heading[1]) + headingOffset)}`
     : inlineLayout
@@ -303,7 +304,12 @@ function copyNode(
     copyNode(child, target, childOptions, headingOffset, currentStyle);
   }
   emphasis(source, target, computed !== null, currentStyle, parentStyle);
-  if (inlineLayout && display !== "contents" && !target.querySelector(SEMANTIC_BLOCK_SELECTOR)) {
+  if (
+    inlineLayout &&
+    display !== "contents" &&
+    !target.querySelector(SEMANTIC_BLOCK_SELECTOR) &&
+    !hasMultipleFlowChildren(target)
+  ) {
     flattenToInline(target);
   }
   // Drop inert inline wrappers, including all original classes, spacing and fixed sizes.
@@ -373,6 +379,17 @@ function normalizeFlow(container: HTMLElement): void {
   }
   flush();
   container.replaceChildren(output);
+}
+
+function hasMultipleFlowChildren(element: HTMLElement): boolean {
+  let flowCount = 0;
+  for (const child of Array.from(element.children)) {
+    if (child instanceof HTMLElement && FLOW_TAGS.has(child.tagName)) {
+      flowCount += 1;
+      if (flowCount > 1 || hasMultipleFlowChildren(child)) return true;
+    }
+  }
+  return false;
 }
 
 function endsWithSpaceOrBreak(node: Node | null): boolean {

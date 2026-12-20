@@ -279,6 +279,23 @@ try {
   const ratio =
     parseFloat(getComputedStyle(first).lineHeight) / parseFloat(getComputedStyle(first).fontSize);
   check(Math.abs(ratio - 1.65) < 0.01, "正文行高统一为 1.65，不继承源页面行高");
+  const htmlHeading = document.createElement("h1");
+  const htmlMeta = document.createElement("p");
+  htmlMeta.className = "x-pdf-meta";
+  const pdfHeading = document.createElement("h1");
+  const pdfMeta = document.createElement("p");
+  pdfMeta.className = "x-pdf-meta";
+  plain.prepend(htmlHeading, htmlMeta);
+  nested.prepend(pdfHeading, pdfMeta);
+  check(
+    getComputedStyle(htmlHeading).marginBottom === getComputedStyle(pdfHeading).marginBottom &&
+      getComputedStyle(htmlMeta).marginBottom === getComputedStyle(pdfMeta).marginBottom,
+    "HTML 与 PDF 共用标题及元信息下边距",
+  );
+  htmlHeading.remove();
+  htmlMeta.remove();
+  pdfHeading.remove();
+  pdfMeta.remove();
   plain.style.width = "320px";
   plain.append(image);
   check(image.querySelector("img")!.getBoundingClientRect().width <= 320, "图片适应窄阅读区");
@@ -911,6 +928,15 @@ try {
         "X 长文的作者链接和正文链接保留在原段落中",
       );
     },
+  );
+
+  const inlineSection = normalize(
+    '<div>前文<section style="display:inline-block"><span>行内标签</span></section>后文</div><section style="display:inline-block;width:100%"><section>卡片第一段</section><section>卡片第二段</section></section>',
+  );
+  check(
+    Array.from(inlineSection.querySelectorAll(":scope > p"), (p) => p.textContent).join("|") ===
+      "前文行内标签后文|卡片第一段|卡片第二段",
+    "行内 section 保留在原段落内，多段 inline-block 卡片不误合并段落",
   );
 
   // Logged-in X article nests <article data-testid="twitterArticleReadView"> inside an outer tweet <article>.

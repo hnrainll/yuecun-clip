@@ -15,7 +15,7 @@ export function readingCss(scope: string): string {
     ${scope} :where(*) { margin: 0; padding: 0; font: inherit; letter-spacing: normal; }
     ${scope} :where(p, ul, ol, blockquote, pre, figure, table, hr) { margin: 0 0 0.85em; }
     ${scope} :where(p, ul, ol, blockquote, pre, figure, table):last-child { margin-bottom: 0; }
-    ${scope} h1 { font-size: 1.9em; line-height: 1.35; font-weight: 700; margin: 0 0 1em; }
+    ${scope} h1 { font-size: 1.9em; line-height: 1.35; font-weight: 700; margin: 0 0 0.55em; }
     ${scope} h2 { font-size: 1.4em; line-height: 1.4; font-weight: 700; margin: 1.65em 0 0.65em; }
     ${scope} h3 { font-size: 1.2em; line-height: 1.4; font-weight: 700; margin: 1.4em 0 0.6em; }
     ${scope} :where(h4, h5, h6) { font-size: 1.05em; line-height: 1.45; font-weight: 700; margin: 1.3em 0 0.6em; }
@@ -41,7 +41,7 @@ export function readingCss(scope: string): string {
     ${scope} :where(th, td) { padding: 0.4em 0.6em; border: 1px solid var(--reader-border); vertical-align: top; }
     ${scope} th { font-weight: 700; }
     ${scope} hr { border: 0; border-top: 1px solid var(--reader-border); }
-    ${scope} .x-pdf-meta { color: var(--reader-muted); font-size: 0.85em; margin-bottom: 1.5em; }
+    ${scope} .x-pdf-meta { color: var(--reader-muted); font-size: 0.85em; margin-bottom: 1.15em; }
     ${scope} .x-pdf-tweet-text { white-space: pre-wrap; }
     ${scope} .x-pdf-source { border-top: 1px solid var(--reader-border); padding-top: 1em; margin-top: 2em; color: var(--reader-muted); font-size: 0.8em; }
   `;
