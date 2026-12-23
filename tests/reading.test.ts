@@ -553,6 +553,38 @@ try {
     },
   );
 
+  // WeChat articles often style italic callouts with translucent rgba() text colors.
+  withMounted(
+    `<h1 id="activity-name">半透明强调色</h1><div id="js_content">
+      <section style="color: rgba(151, 67, 27, 0.75)">
+        <p><em><span>一家公司花十倍的钱做品牌，未必能获得另一家公司十年积累的信誉。</span></em></p>
+        <p><em><span><br></span></em></p>
+        <p><em><span>一个月见一个人三十次，未必能获得十年间见三十次所建立的信任。</span></em></p>
+      </section>
+      <p>正文中的<span style="color: rgb(151, 67, 27)">「The Unscalable」</span>与<span style="color: rgba(255, 0, 0, 0.05)">极淡水印</span>及<span style="color: rgba(100, 100, 100, 0.75)">半透明灰</span>。</p>
+      <pre style="background: rgba(0, 0, 0, 0.05)"><code>const x = 1;</code></pre>
+    </div>`,
+    () => {
+      const dom = extractAndRender(
+        new URL("https://mp.weixin.qq.com/s/WBucHp4OXPegVVWfegmcXA"),
+      )?.dom;
+      const accents = Array.from(dom?.querySelectorAll<HTMLElement>("[data-reader-accent]") ?? []);
+      const translucentQuotes = accents.filter((node) => node.closest("em"));
+      const solidHighlight = accents.find((node) => node.textContent === "「The Unscalable」");
+      const pre = dom?.querySelector("pre");
+      check(
+        translucentQuotes.length === 2 &&
+          translucentQuotes.every(
+            (node) => node.style.getPropertyValue("--reader-accent-light") === "rgb(159, 103, 76)",
+          ) &&
+          solidHighlight?.style.getPropertyValue("--reader-accent-light") === "rgb(151, 67, 27)" &&
+          accents.length === 3 &&
+          !pre?.hasAttribute("data-code-surface"),
+        "微信保留半透明强调色并区别于纯色强调，同时忽略极淡/中性半透明色及半透明代码底色",
+      );
+    },
+  );
+
   // WeChat's mdnice markup encodes code lines as nested <br> and indents as non-breaking spaces.
   withMounted(
     `<h1 id="activity-name">代码排版</h1><div id="js_content">

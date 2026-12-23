@@ -238,15 +238,33 @@ function readInheritedStyle(style: CSSStyleDeclaration | null): InheritedStyle {
   };
 }
 
+function parseRgba(color: string): readonly [number, number, number, number] | undefined {
+  const match = color.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?\s*\)$/);
+  if (!match) return;
+  const alpha = match[4] === undefined ? 1 : Number(match[4]);
+  if (!Number.isFinite(alpha) || alpha < 0 || alpha > 1) return;
+  return [Number(match[1]), Number(match[2]), Number(match[3]), alpha];
+}
+
 function solidColor(color: string): TextColor | undefined {
-  const rgb = color.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
-  if (!rgb) return;
-  return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  const parsed = parseRgba(color);
+  if (!parsed || parsed[3] < 1) return;
+  return [parsed[0], parsed[1], parsed[2]];
 }
 
 function accentColor(color: string): TextColor | undefined {
-  const channels = solidColor(color);
-  if (channels && Math.max(...channels) - Math.min(...channels) >= 24) return channels;
+  const parsed = parseRgba(color);
+  if (!parsed || parsed[3] <= 0) return;
+  const [red, green, blue, alpha] = parsed;
+  const channels: TextColor =
+    alpha < 1
+      ? [
+          Math.round(red * alpha + 255 * (1 - alpha)),
+          Math.round(green * alpha + 255 * (1 - alpha)),
+          Math.round(blue * alpha + 255 * (1 - alpha)),
+        ]
+      : [red, green, blue];
+  if (Math.max(...channels) - Math.min(...channels) >= 24) return channels;
 }
 
 function appendStyledText(
