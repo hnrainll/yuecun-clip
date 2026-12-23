@@ -137,7 +137,7 @@ const BLOCK_TAGS = new Set([
 const SEMANTIC_BLOCK_SELECTOR = ["P", ...BLOCK_TAGS].join(",");
 const HEADING_TAGS = new Set(["H1", "H2", "H3", "H4", "H5", "H6"]);
 const FLOW_TAGS = new Set(["DIV", "P", "SECTION", "ARTICLE", "HEADER", "FOOTER"]);
-const TABLE_ROW_PARENTS = new Set(["TABLE", "THEAD", "TBODY", "TFOOT"]);
+const TABLE_SECTION_TAGS = new Set(["THEAD", "TBODY", "TFOOT"]);
 
 export function imageUrl(image: HTMLImageElement, options: ContentOptions = {}): string {
   const value =
@@ -448,8 +448,11 @@ function copyNode(
     tag === "hr" ||
     ((tag === "td" || tag === "th") && parent.tagName === "TR") ||
     (tag === "tr" &&
-      TABLE_ROW_PARENTS.has(parent.tagName) &&
-      target.querySelector(":scope > td, :scope > th") !== null)
+      (parent.tagName === "TABLE" || TABLE_SECTION_TAGS.has(parent.tagName)) &&
+      target.querySelector(":scope > td, :scope > th") !== null) ||
+    (parent.tagName === "TABLE" &&
+      TABLE_SECTION_TAGS.has(target.tagName) &&
+      target.querySelector(":scope > tr > :is(td, th)") !== null)
   ) {
     parent.append(target);
   }

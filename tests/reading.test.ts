@@ -231,6 +231,26 @@ try {
       sparseRows[3].children[2]?.textContent === "",
     "保留表格空单元格与跨行空行以维持列对齐，同时移除全空表格",
   );
+  const tableWithEmptySections = normalize(`<table>
+    <thead><tr><th colspan="2"></th></tr></thead>
+    <tbody><tr><td></td><td><br></td></tr></tbody>
+    <tbody><tr><td>甲</td><td>乙</td></tr></tbody>
+    <tfoot><tr><td>&nbsp;</td><td></td></tr></tfoot>
+  </table>`).querySelector("table");
+  const emptyHeader = tableWithEmptySections?.querySelector("thead th");
+  const bodies = tableWithEmptySections?.querySelectorAll("tbody");
+  const footerCells = tableWithEmptySections?.querySelectorAll("tfoot td");
+  check(
+    emptyHeader?.getAttribute("colspan") === "2" &&
+      emptyHeader.textContent === "" &&
+      bodies?.length === 2 &&
+      bodies[0]?.querySelectorAll("td").length === 2 &&
+      bodies[0].textContent === "" &&
+      bodies[1]?.textContent === "甲乙" &&
+      footerCells?.length === 2 &&
+      Array.from(footerCells).every((cell) => cell.textContent === ""),
+    "表格含有正文时保留全空的表头、表体和表尾",
+  );
   check(
     semantics.querySelector("pre")?.textContent === "  a\n\t b\n",
     "代码保留空格、制表符及换行",
