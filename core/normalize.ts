@@ -261,6 +261,13 @@ function solidColor(color: string): TextColor | undefined {
   const parsed = parseRgba(color);
   if (parsed) return parsed[3] === 1 ? [parsed[0], parsed[1], parsed[2]] : undefined;
   if (!color) return;
+  // Check the serialized CSS alpha before 8-bit canvas readback can round it up to 255.
+  const alpha = color.match(/\/\s*([^\s)]+)\s*\)$/)?.[1];
+  if (
+    alpha !== undefined &&
+    (alpha.endsWith("%") ? Number(alpha.slice(0, -1)) !== 100 : Number(alpha) !== 1)
+  )
+    return;
   const context = getColorContext();
   if (!context) return;
   context.clearRect(0, 0, 1, 1);

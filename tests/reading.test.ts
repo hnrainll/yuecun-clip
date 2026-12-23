@@ -594,6 +594,7 @@ try {
       <span style="color: oklch(0.45 0.15 30 / 0)">透明 OKLCH</span>。</p>
       <pre><code style="background: oklch(0.28 0.02 250); color: oklch(0.78 0.02 250)"><span style="color: color(display-p3 0.78 0.47 0.87)">const</span> x = 1; <span style="color: oklch(0.68 0 0)">// note</span></code></pre>
       <pre style="background: oklch(0.28 0.02 250 / 0.1)"><code>translucent bg</code></pre>
+      <pre style="background: oklch(0.28 0.02 250 / 0.999)"><code>nearly opaque bg</code></pre>
     </div>`,
     () => {
       const dom = extractAndRender(new URL("https://mp.weixin.qq.com/s/modern-colors"))?.dom;
@@ -601,7 +602,9 @@ try {
       const [opaque, translucent] = accents.map((node) =>
         node.style.getPropertyValue("--reader-accent-light"),
       );
-      const [solidCode, translucentCode] = Array.from(dom?.querySelectorAll("pre") ?? []);
+      const [solidCode, translucentCode, nearlyOpaqueCode] = Array.from(
+        dom?.querySelectorAll("pre") ?? [],
+      );
       const codeTokens = Array.from(
         solidCode?.querySelectorAll<HTMLSpanElement>("code span") ?? [],
       );
@@ -621,6 +624,11 @@ try {
           codeTokens.some((token) => token.textContent === "// note" && !!token.style.color) &&
           !translucentCode?.hasAttribute("data-code-surface"),
         "代码块保留不透明 Display P3 和 OKLCH 底色与语法高亮，忽略半透明现代色底色",
+      );
+      check(
+        nearlyOpaqueCode?.textContent === "nearly opaque bg" &&
+          !nearlyOpaqueCode.hasAttribute("data-code-surface"),
+        "代码块不会将 alpha 为 0.999 的现代色底色当作不透明颜色",
       );
     },
   );
