@@ -246,13 +246,31 @@ function parseRgba(color: string): readonly [number, number, number, number] | u
   return [Number(match[1]), Number(match[2]), Number(match[3]), alpha];
 }
 
-function solidColor(color: string): TextColor | undefined {
-  const parsed = parseRgba(color);
-  if (!parsed || parsed[3] < 1) return;
-  return [parsed[0], parsed[1], parsed[2]];
+let colorContext: CanvasRenderingContext2D | null | undefined;
+
+function getColorContext(): CanvasRenderingContext2D | null {
+  if (colorContext === undefined) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    colorContext = canvas.getContext("2d", { colorSpace: "srgb", willReadFrequently: true });
+  }
+  return colorContext;
 }
 
-let colorContext: CanvasRenderingContext2D | null | undefined;
+function solidColor(color: string): TextColor | undefined {
+  const parsed = parseRgba(color);
+  if (parsed) return parsed[3] === 1 ? [parsed[0], parsed[1], parsed[2]] : undefined;
+  if (!color) return;
+  const context = getColorContext();
+  if (!context) return;
+  context.clearRect(0, 0, 1, 1);
+  context.fillStyle = "rgba(0, 0, 0, 0)";
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  const pixels = context.getImageData(0, 0, 1, 1).data;
+  if (pixels[3] !== 255) return;
+  return [pixels[0]!, pixels[1]!, pixels[2]!];
+}
 
 function compositeOnWhite(color: string): TextColor | undefined {
   const rgba = parseRgba(color);
@@ -266,17 +284,13 @@ function compositeOnWhite(color: string): TextColor | undefined {
   }
   if (!color) return;
   // Use the browser's color conversion for CSS color spaces such as Display P3 and OKLCH.
-  if (colorContext === undefined) {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 1;
-    colorContext = canvas.getContext("2d", { colorSpace: "srgb", willReadFrequently: true });
-  }
-  if (!colorContext) return;
-  colorContext.fillStyle = "white";
-  colorContext.fillRect(0, 0, 1, 1);
-  colorContext.fillStyle = color;
-  colorContext.fillRect(0, 0, 1, 1);
-  const pixels = colorContext.getImageData(0, 0, 1, 1).data;
+  const context = getColorContext();
+  if (!context) return;
+  context.fillStyle = "white";
+  context.fillRect(0, 0, 1, 1);
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  const pixels = context.getImageData(0, 0, 1, 1).data;
   return [pixels[0]!, pixels[1]!, pixels[2]!];
 }
 
@@ -404,12 +418,11 @@ function copyNode(
     const code = source.querySelector(":scope > code");
     const codeStyle = code && getComputedStyle(code);
     const background =
-      codeStyle && solidColor(codeStyle.backgroundColor)
-        ? codeStyle.backgroundColor
-        : computed.backgroundColor;
-    if (solidColor(background)) {
-      target.style.backgroundColor = background;
-      target.style.color = codeStyle?.color || computed.color;
+      (codeStyle && solidColor(codeStyle.backgroundColor)) || solidColor(computed.backgroundColor);
+    if (background) {
+      target.style.backgroundColor = `rgb(${background.join(", ")})`;
+      const foreground = solidColor(codeStyle?.color || computed.color);
+      if (foreground) target.style.color = `rgb(${foreground.join(", ")})`;
     }
   }
   if (tag === "p" && options.preserveParagraphAlignment) {

@@ -592,12 +592,18 @@ try {
       <span style="color: oklch(0.45 0.15 30 / 0.8)">半透明 OKLCH</span>、
       <span style="color: color(display-p3 1 0 0 / 0.02)">极淡 P3</span>、
       <span style="color: oklch(0.45 0.15 30 / 0)">透明 OKLCH</span>。</p>
+      <pre><code style="background: oklch(0.28 0.02 250); color: oklch(0.78 0.02 250)"><span style="color: color(display-p3 0.78 0.47 0.87)">const</span> x = 1; <span style="color: oklch(0.68 0 0)">// note</span></code></pre>
+      <pre style="background: oklch(0.28 0.02 250 / 0.1)"><code>translucent bg</code></pre>
     </div>`,
     () => {
       const dom = extractAndRender(new URL("https://mp.weixin.qq.com/s/modern-colors"))?.dom;
       const accents = Array.from(dom?.querySelectorAll<HTMLElement>("[data-reader-accent]") ?? []);
       const [opaque, translucent] = accents.map((node) =>
         node.style.getPropertyValue("--reader-accent-light"),
+      );
+      const [solidCode, translucentCode] = Array.from(dom?.querySelectorAll("pre") ?? []);
+      const codeTokens = Array.from(
+        solidCode?.querySelectorAll<HTMLSpanElement>("code span") ?? [],
       );
       check(
         accents.map((node) => node.textContent).join("、") === "纯色 P3、半透明 P3、半透明 OKLCH" &&
@@ -606,6 +612,15 @@ try {
           translucent &&
           opaque !== translucent,
         "微信导出保留 Display P3 和 OKLCH 强调色及其半透明效果，过滤极淡和全透明色",
+      );
+      check(
+        !!solidCode?.hasAttribute("data-code-surface") &&
+          !!solidCode.style.backgroundColor &&
+          !!solidCode.style.color &&
+          codeTokens.some((token) => token.textContent === "const" && !!token.style.color) &&
+          codeTokens.some((token) => token.textContent === "// note" && !!token.style.color) &&
+          !translucentCode?.hasAttribute("data-code-surface"),
+        "代码块保留不透明 Display P3 和 OKLCH 底色与语法高亮，忽略半透明现代色底色",
       );
     },
   );
