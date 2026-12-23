@@ -252,19 +252,37 @@ function solidColor(color: string): TextColor | undefined {
   return [parsed[0], parsed[1], parsed[2]];
 }
 
+let colorContext: CanvasRenderingContext2D | null | undefined;
+
+function compositeOnWhite(color: string): TextColor | undefined {
+  const rgba = parseRgba(color);
+  if (rgba) {
+    const [red, green, blue, alpha] = rgba;
+    return [
+      Math.round(red * alpha + 255 * (1 - alpha)),
+      Math.round(green * alpha + 255 * (1 - alpha)),
+      Math.round(blue * alpha + 255 * (1 - alpha)),
+    ];
+  }
+  if (!color) return;
+  // Use the browser's color conversion for CSS color spaces such as Display P3 and OKLCH.
+  if (colorContext === undefined) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    colorContext = canvas.getContext("2d", { colorSpace: "srgb", willReadFrequently: true });
+  }
+  if (!colorContext) return;
+  colorContext.fillStyle = "white";
+  colorContext.fillRect(0, 0, 1, 1);
+  colorContext.fillStyle = color;
+  colorContext.fillRect(0, 0, 1, 1);
+  const pixels = colorContext.getImageData(0, 0, 1, 1).data;
+  return [pixels[0]!, pixels[1]!, pixels[2]!];
+}
+
 function accentColor(color: string): TextColor | undefined {
-  const parsed = parseRgba(color);
-  if (!parsed || parsed[3] <= 0) return;
-  const [red, green, blue, alpha] = parsed;
-  const channels: TextColor =
-    alpha < 1
-      ? [
-          Math.round(red * alpha + 255 * (1 - alpha)),
-          Math.round(green * alpha + 255 * (1 - alpha)),
-          Math.round(blue * alpha + 255 * (1 - alpha)),
-        ]
-      : [red, green, blue];
-  if (Math.max(...channels) - Math.min(...channels) >= 24) return channels;
+  const channels = compositeOnWhite(color);
+  if (channels && Math.max(...channels) - Math.min(...channels) >= 24) return channels;
 }
 
 function appendStyledText(

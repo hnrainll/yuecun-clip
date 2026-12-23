@@ -585,6 +585,31 @@ try {
     },
   );
 
+  withMounted(
+    `<h1 id="activity-name">现代 CSS 强调色</h1><div id="js_content">
+      <p><span style="color: color(display-p3 0.65 0.2 0.1)">纯色 P3</span>、
+      <span style="color: color(display-p3 0.65 0.2 0.1 / 0.75)">半透明 P3</span>、
+      <span style="color: oklch(0.45 0.15 30 / 0.8)">半透明 OKLCH</span>、
+      <span style="color: color(display-p3 1 0 0 / 0.02)">极淡 P3</span>、
+      <span style="color: oklch(0.45 0.15 30 / 0)">透明 OKLCH</span>。</p>
+    </div>`,
+    () => {
+      const dom = extractAndRender(new URL("https://mp.weixin.qq.com/s/modern-colors"))?.dom;
+      const accents = Array.from(dom?.querySelectorAll<HTMLElement>("[data-reader-accent]") ?? []);
+      const [opaque, translucent] = accents.map((node) =>
+        node.style.getPropertyValue("--reader-accent-light"),
+      );
+      check(
+        accents.map((node) => node.textContent).join("、") === "纯色 P3、半透明 P3、半透明 OKLCH" &&
+          accents.every((node) => node.style.getPropertyValue("--reader-accent-dark")) &&
+          opaque &&
+          translucent &&
+          opaque !== translucent,
+        "微信导出保留 Display P3 和 OKLCH 强调色及其半透明效果，过滤极淡和全透明色",
+      );
+    },
+  );
+
   // WeChat's mdnice markup encodes code lines as nested <br> and indents as non-breaking spaces.
   withMounted(
     `<h1 id="activity-name">代码排版</h1><div id="js_content">
