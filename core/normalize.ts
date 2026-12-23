@@ -137,6 +137,7 @@ const BLOCK_TAGS = new Set([
 const SEMANTIC_BLOCK_SELECTOR = ["P", ...BLOCK_TAGS].join(",");
 const HEADING_TAGS = new Set(["H1", "H2", "H3", "H4", "H5", "H6"]);
 const FLOW_TAGS = new Set(["DIV", "P", "SECTION", "ARTICLE", "HEADER", "FOOTER"]);
+const TABLE_ROW_PARENTS = new Set(["TABLE", "THEAD", "TBODY", "TFOOT"]);
 
 export function imageUrl(image: HTMLImageElement, options: ContentOptions = {}): string {
   const value =
@@ -441,7 +442,17 @@ function copyNode(
   }
   // Drop inert inline wrappers, including all original classes, spacing and fixed sizes.
   if (tag === "span") parent.append(...target.childNodes);
-  else if (hasContent(target) || tag === "br" || tag === "hr") parent.append(target);
+  else if (
+    hasContent(target) ||
+    tag === "br" ||
+    tag === "hr" ||
+    ((tag === "td" || tag === "th") && parent.tagName === "TR") ||
+    (tag === "tr" &&
+      TABLE_ROW_PARENTS.has(parent.tagName) &&
+      target.querySelector(":scope > td, :scope > th") !== null)
+  ) {
+    parent.append(target);
+  }
 }
 
 function trimInlineEdge(element: HTMLElement, start: boolean): void {

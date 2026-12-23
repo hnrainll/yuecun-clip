@@ -204,6 +204,33 @@ try {
     "保留引用及嵌套有序列表",
   );
   check(semantics.querySelector("th")?.getAttribute("colspan") === "2", "保留表格和合并单元格");
+  const sparseTable = normalize(
+    `<table>
+      <thead><tr><th></th><th>列一</th><th>列二</th></tr></thead>
+      <tbody>
+        <tr><td rowspan="2">合并行</td><td><br></td><td>&nbsp;</td></tr>
+        <tr><td colspan="2"></td></tr>
+        <tr><td>尾行</td><td>值</td><td></td></tr>
+      </tbody>
+    </table>
+    <table><tbody><tr><td></td><td><br></td></tr></tbody></table>`,
+  );
+  const sparseRows = Array.from(sparseTable.querySelectorAll("table tr"));
+  check(
+    sparseTable.querySelectorAll("table").length === 1 &&
+      sparseRows.length === 4 &&
+      sparseRows[0]?.children.length === 3 &&
+      sparseRows[0].children[0]?.tagName === "TH" &&
+      sparseRows[0].children[0].textContent === "" &&
+      sparseRows[0].children[1]?.textContent === "列一" &&
+      sparseRows[1]?.children.length === 3 &&
+      sparseRows[1].children[1]?.textContent === "" &&
+      sparseRows[2]?.children.length === 1 &&
+      sparseRows[2].children[0]?.getAttribute("colspan") === "2" &&
+      sparseRows[3]?.children.length === 3 &&
+      sparseRows[3].children[2]?.textContent === "",
+    "保留表格空单元格与跨行空行以维持列对齐，同时移除全空表格",
+  );
   check(
     semantics.querySelector("pre")?.textContent === "  a\n\t b\n",
     "代码保留空格、制表符及换行",
@@ -461,6 +488,49 @@ try {
         extractAndRender(new URL("https://mp.weixin.qq.com/s/iYhvAuFND19-SxkI87wybg"))?.dom,
         typographyEvidence,
       ),
+  );
+
+  // WeChat's table editor pads empty cells with <br> and an invisible SVG placeholder.
+  withMounted(
+    `<h1 id="activity-name">表格排版</h1><div id="js_content">
+      <section style="text-align:center">
+        <table><tbody>
+          <tr>
+            <td><section><p><span leaf=""><br></span></p><section style="line-height:0;color:rgba(0,0,0,0);width:0"><svg viewbox="0 0 1 1"><text x="-10" y="-10"><tspan leaf="">_</tspan></text></svg></section></section></td>
+            <td><section><p><span leaf="">时间是成本</span></p></section></td>
+            <td><section><p><span leaf="">时间是必须的投入</span></p></section></td>
+            <td><section><p><span leaf="">时间是价值本身</span></p></section></td>
+          </tr>
+          <tr>
+            <td><section><p><span leaf="">例子</span></p></section></td>
+            <td><section><p><span leaf="">写代码、做报表、搜索信息</span></p></section></td>
+            <td><section><p><span leaf="">建立信任、身体训练、培养品味</span></p></section></td>
+            <td><section><p><span leaf="">陪伴孩子、旅行、恋爱、沉浸游戏</span></p></section></td>
+          </tr>
+        </tbody></table>
+      </section>
+    </div>`,
+    () => {
+      const rows = Array.from(
+        extractAndRender(
+          new URL("https://mp.weixin.qq.com/s/WBucHp4OXPegVVWfegmcXA"),
+        )?.dom.querySelectorAll(".x-pdf-body table tr") ?? [],
+      );
+      const headerCells = Array.from(rows[0]?.children ?? []).map((cell) => cell.textContent);
+      const bodyCells = Array.from(rows[1]?.children ?? []).map((cell) => cell.textContent);
+      check(
+        rows.length === 2 &&
+          headerCells.length === 4 &&
+          headerCells[0] === "" &&
+          headerCells[1] === "时间是成本" &&
+          headerCells[2] === "时间是必须的投入" &&
+          headerCells[3] === "时间是价值本身" &&
+          bodyCells.length === 4 &&
+          bodyCells[0] === "例子" &&
+          bodyCells[1] === "写代码、做报表、搜索信息",
+        "微信表格保留空白占位单元格，不丢失列对齐且不泄漏隐藏 SVG 文本",
+      );
+    },
   );
 
   // WeChat's mdnice markup encodes code lines as nested <br> and indents as non-breaking spaces.
